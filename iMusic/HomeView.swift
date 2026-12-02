@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - 主页（发现页）
 struct HomeView: View {
@@ -20,6 +21,8 @@ struct HomeView: View {
     return HomeBoards.defaultBoardId
   }()
   @State private var sourceMenuHovered = false
+  /// 拖拽排序中的卡片（onDrag 起点；落点换位由 BoardDropDelegate 处理）
+  @State private var draggingBoard: HomeBoard?
 
   // MARK: - 派生数据
 
@@ -87,6 +90,7 @@ struct HomeView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
     .task {
+      search.loadBoardOrders()
       if search.hot.isEmpty { await search.loadHot() }
       await search.loadBoardCatalog(for: sourceTab)
       if !search.hasCharts(for: sourceTab) {
@@ -158,7 +162,9 @@ struct HomeView: View {
       HStack {
         Text("热门榜单")
           .font(Theme.title())
+          .tracking(Theme.tracking(for: 16))
           .foregroundStyle(Theme.text)
+          .help("拖拽榜单卡片可自定义排序，喜欢的榜排前面")
         sourceMenu
           .padding(.top, 4)
         Spacer()
@@ -166,6 +172,17 @@ struct HomeView: View {
           Text(age)
             .font(Theme.caption())
             .foregroundStyle(Theme.text2)
+        }
+        if search.hasCustomBoardOrder(for: sourceTab) {
+          Button {
+            search.resetBoardOrder(for: sourceTab)
+          } label: {
+            Image(systemName: "arrow.uturn.backward")
+              .foregroundStyle(Theme.text2)
+          }
+          .buttonStyle(.borderless)
+          .disabled(search.homeChartsLoading)
+          .help("恢复默认榜单排序")
         }
         Button {
           Task { await search.loadHomeCharts(for: sourceTab) }
@@ -191,10 +208,19 @@ struct HomeView: View {
           spacing: 12
         ) {
           ForEach(boards) { b in
-            HomeBoardCard(board: b, songs: search.homeCharts[b.id] ?? [], ageText: chartsAgeText) {
+            HomeBoardCard(board: b, songs: search.homeCharts[b.id] ?? [], errorText: search.homeChartsErrors[b.id], ageText: chartsAgeText) {
               boardTab = b.id
               sel = .board(b.id)
             }
+            .onDrag {
+              draggingBoard = b
+              return NSItemProvider(object: b.id as NSString)
+            }
+            .onDrop(of: [.text], delegate: BoardDropDelegate(
+              target: b,
+              dragging: $draggingBoard,
+              onMove: { drag, target in search.moveBoard(source: sourceTab, drag: drag, onto: target) }
+            ))
           }
         }
         .padding(.vertical, 2)
@@ -296,6 +322,7 @@ struct BoardDetailView: View {
         HStack(spacing: 8) {
           Text(displayTitle)
             .font(Theme.display())
+            .tracking(Theme.tracking(for: 32))
             .foregroundStyle(Theme.text)
           if !displayCategory.isEmpty {
             Text(displayCategory)
@@ -319,12 +346,12 @@ struct BoardDetailView: View {
         playAll()
       } label: {
         Label("播放全部", systemImage: "play.fill")
-          .font(.system(size: 13, weight: .semibold))
+          .font(Theme.body(.semibold))
           .padding(.horizontal, 6)
       }
       .buttonStyle(.borderedProminent)
       .tint(Theme.accent)
-      .foregroundStyle(.black)
+      .foregroundStyle(Theme.textOnAccent)
       .disabled(songs.isEmpty)
 
       Button {
@@ -360,29 +387,8 @@ struct BoardDetailView: View {
   // MARK: 列表头（# / 歌曲 / 专辑 / 喜欢 / 时长）
 
   private var columnHeader: some View {
-    HStack(spacing: 12) {
-      Text("#")
-        .frame(width: 28, alignment: .leading)
-      Color.clear.frame(width: 40, height: 12)
-      Text("歌曲")
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text("专辑")
-        .frame(width: 200, alignment: .leading)
-      Image(systemName: "heart")
-        .frame(width: 24)
-      Text("时长")
-        .frame(width: 44, alignment: .trailing)
-      Color.clear.frame(width: 24, height: 12)
-    }
-    .font(Theme.caption())
-    .foregroundStyle(Theme.text2)
-    .padding(.horizontal, 20)
-    .padding(.bottom, 6)
-    .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Theme.separator)
-        .frame(height: 1)
-    }
+    SongTableHeader(showIndex: true, showAlbum: true)
+      .padding(.horizontal, 8)
   }
 
   // MARK: 歌曲表
@@ -408,7 +414,7 @@ struct BoardDetailView: View {
     } else {
       LazyVStack(spacing: 0) {
         ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
-          BoardChartRow(index: i, song: song, queue: songs)
+          SongRow(song: song, queue: songs, showIndex: i + 1)
           if i < songs.count - 1 {
             Divider()
               .padding(.leading, 60)
@@ -454,121 +460,6 @@ struct BoardDetailView: View {
 }
 
 // MARK: - 榜单详情歌曲行（排名/悬停播放 + 专辑 + 喜欢 + 时长）
-
-private struct BoardChartRow: View {
-  @Environment(PlayerStore.self) private var player
-  @Environment(LibraryStore.self) private var library
-  @Environment(DownloadStore.self) private var downloads
-  var index: Int
-  var song: MusicInfo
-  var queue: [MusicInfo]
-  @State private var isHovered = false
-
-  private var isCurrent: Bool { player.current?.id == song.id }
-
-  private var isFav: Bool {
-    library.playlists.first(where: { $0.id == "fav" })?.songs.contains(where: { $0.id == song.id }) ?? false
-  }
-
-  var body: some View {
-    HStack(spacing: 12) {
-      ZStack(alignment: .leading) {
-          if isHovered {
-            Button {
-              player.play(song, in: queue)
-            } label: {
-              Image(systemName: "play.fill")
-                .font(.caption.bold())
-                .foregroundStyle(Theme.accent)
-            }
-            .buttonStyle(.plain)
-          } else {
-          Text(String(format: "%02d", index + 1))
-            .font(.system(.caption, design: .monospaced).weight(.semibold))
-            .foregroundStyle(index < 3 || isCurrent ? Theme.accent : Theme.text2)
-        }
-      }
-      .frame(width: 28)
-
-      CoverThumb(url: song.picUrl, size: 40, cornerRadius: 8)
-
-      VStack(alignment: .leading, spacing: 2) {
-        Text(song.name)
-          .font(.callout.weight(.medium))
-          .lineLimit(1)
-          .foregroundStyle(isCurrent ? Theme.accent : .white)
-        Text(song.singer)
-          .font(.caption)
-          .foregroundStyle(Theme.text2)
-          .lineLimit(1)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-
-      Text(song.albumName)
-        .font(.caption)
-        .foregroundStyle(Theme.text2)
-        .lineLimit(1)
-        .frame(width: 200, alignment: .leading)
-
-      Button {
-        if isFav { library.remove(song, from: "fav") } else { library.add(song, to: "fav") }
-      } label: {
-        Image(systemName: isFav ? "heart.fill" : "heart")
-          .foregroundStyle(isFav ? Theme.accent : (isHovered ? .white : Theme.text2))
-      }
-      .buttonStyle(.borderless)
-      .frame(width: 24)
-
-      Text(song.interval ?? "")
-        .font(.system(.caption, design: .monospaced))
-        .foregroundStyle(Theme.text2)
-        .frame(width: 44, alignment: .trailing)
-
-      Menu {
-        Button("播放") { player.play(song, in: queue) }
-        Divider()
-        ForEach(library.playlists) { pl in
-          Button("加入「\(pl.name)」") { library.add(song, to: pl.id) }
-        }
-        Divider()
-        Button("下载") {
-          Task {
-            if let url = await player.resolveUrlOnly(song) { downloads.enqueue(song, urlString: url) }
-          }
-        }
-      } label: {
-        Image(systemName: "ellipsis")
-          .frame(width: 24, height: 24)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.borderless)
-    }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 7)
-    .background(
-      RoundedRectangle(cornerRadius: 6, style: .continuous)
-        .fill(isHovered ? Theme.rowHover : Color.clear)
-    )
-    .contentShape(Rectangle())
-    .onTapGesture { player.play(song, in: queue) }
-    .onHover { hover in
-      isHovered = hover
-    }
-    .contextMenu {
-      Button("播放") { player.play(song, in: queue) }
-      Divider()
-      ForEach(library.playlists) { pl in
-        Button("加入「\(pl.name)」") { library.add(song, to: pl.id) }
-      }
-      Divider()
-      Button("下载") {
-        Task {
-          if let url = await player.resolveUrlOnly(song) { downloads.enqueue(song, urlString: url) }
-        }
-      }
-    }
-  }
-}
 
 // MARK: - 主页小组件
 
@@ -767,13 +658,37 @@ private struct RandomListenModule: View {
   }
 }
 
+// MARK: - 榜单卡片拖拽排序（纯前端：落点卡片 dropEntered 实时换位，顺序持久化在 SearchService）
+
+private struct BoardDropDelegate: DropDelegate {
+  let target: HomeBoard
+  @Binding var dragging: HomeBoard?
+  let onMove: (HomeBoard, HomeBoard) -> Void
+
+  func dropEntered(info: DropInfo) {
+    guard let dragging, dragging.id != target.id else { return }
+    onMove(dragging, target)
+  }
+
+  func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+  func performDrop(info: DropInfo) -> Bool {
+    dragging = nil
+    return true
+  }
+}
+
 private struct HomeBoardCard: View {
   @Environment(PlayerStore.self) private var player
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var board: HomeBoard
   var songs: [MusicInfo]
+  /// 单榜请求失败原因；nil = 未预取/正常返回，占位文案据此区分"点击进入查看"与"点击进入重试"
+  var errorText: String?
   var ageText: String?
   var action: () -> Void
   @State private var isHovered = false
+  @FocusState private var isFocused: Bool
 
   private var tint: Color {
     switch board.category {
@@ -782,11 +697,11 @@ private struct HomeBoardCard: View {
     case "新歌": return .blue
     case "风格": return .purple
     case "场景": return .teal
-            default: return Theme.accent
-            }
-          }
+    default: return Theme.accent
+    }
+  }
 
-          private var symbol: String {
+  private var symbol: String {
     switch board.category {
     case "推荐": return "flame.fill"
     case "飙升": return "chart.line.uptrend.xyaxis"
@@ -818,7 +733,7 @@ private struct HomeBoardCard: View {
             cover
             VStack(alignment: .leading, spacing: 5) {
               if songs.isEmpty {
-                Text("点击进入重试")
+                Text(errorText == nil ? "点击进入查看" : "点击进入重试")
                   .font(Theme.caption())
                   .foregroundStyle(Theme.text2)
               } else {
@@ -845,17 +760,22 @@ private struct HomeBoardCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
       }
-      .buttonStyle(.plain)
+      .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.985))
+      .focused($isFocused)
+      .accessibilityAction(named: "播放榜单") {
+        guard let first = songs.first else { return }
+        player.play(first, in: songs)
+      }
 
       // 顶层：悬浮绿播放键（同级 Button，命中互斥，只播放不导航）
-      if isHovered && !songs.isEmpty {
+      if (isHovered || isFocused) && !songs.isEmpty {
         Button {
           guard let first = songs.first else { return }
           player.play(first, in: songs)
         } label: {
           Image(systemName: "play.fill")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(.black)
+            .font(Theme.body(.bold))
+            .foregroundStyle(Theme.textOnAccent)
             .frame(width: 40, height: 40)
             .background(Circle().fill(Theme.accentHover))
             .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
@@ -863,15 +783,21 @@ private struct HomeBoardCard: View {
         .buttonStyle(.plain)
         .help("播放「\(board.name)」")
         .padding(.trailing, 14)
-        .transition(.scale(scale: 0.9).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(
       RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        .fill(isHovered ? Theme.cardHover : Theme.card)
+        .fill(isHovered || isFocused ? Theme.cardHover : Theme.card)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
+        .stroke(Theme.separator.opacity(isHovered || isFocused ? 1 : 0), lineWidth: 1)
     )
     .contentShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+    .animation(Motion.hover(reduceMotion), value: isHovered)
+    .animation(Motion.hover(reduceMotion), value: isFocused)
     .onHover { isHovered = $0 }
   }
 

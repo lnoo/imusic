@@ -129,7 +129,7 @@ struct CoverActionsOverlay: View {
     }
     .opacity(isHovered ? 1 : 0)
     .scaleEffect(isHovered ? 1 : 0.94, anchor: .topTrailing)
-    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+    .animation(Motion.hover(reduceMotion), value: isHovered)
   }
 
   @ViewBuilder private var menuItems: some View {
@@ -156,11 +156,11 @@ struct CoverActionsOverlay: View {
         ProgressView().controlSize(.mini)
       } else if isMarked, let mark {
         Image(systemName: mark.ok ? "checkmark" : "xmark")
-          .font(.system(size: 12, weight: .bold))
+          .font(Theme.bodySM(.bold))
           .foregroundStyle(mark.ok ? Theme.accent : Theme.danger)
       } else {
         Image(systemName: action == .copy ? "doc.on.doc.fill" : "arrow.down.to.line")
-          .font(.system(size: 12, weight: .semibold))
+          .font(Theme.bodySM(.semibold))
           .foregroundStyle(.white)
       }
     }

@@ -36,6 +36,7 @@ struct SonglistBrowseView: View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
       Text("歌单")
         .font(Theme.display())
+        .tracking(Theme.tracking(for: 32))
         .foregroundStyle(Theme.text)
       sourceMenu
       Spacer()
@@ -250,21 +251,23 @@ struct SonglistGrid: View {
 
 /// 歌单卡片：封面 + 名称 + 播放/作者。悬停封面浮出播放键（点击进详情）。
 struct SonglistCard: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var item: ALSongListItem
   var open: () -> Void
   @State private var isHovered = false
+  @FocusState private var isFocused: Bool
 
   var body: some View {
     Button(action: open) {
       VStack(alignment: .leading, spacing: 8) {
         ZStack(alignment: .bottomTrailing) {
           CoverThumb(url: item.img, size: 152, cornerRadius: Theme.radiusCard)
-          if isHovered {
+          if isHovered || isFocused {
             Image(systemName: "play.circle.fill")
               .font(.system(size: 30))
               .foregroundStyle(Theme.accentHover)
               .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
-              .transition(.scale(scale: 0.85).combined(with: .opacity))
+              .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
           }
         }
         .frame(width: 152, height: 152)
@@ -284,7 +287,8 @@ struct SonglistCard: View {
       }
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.985))
+    .focused($isFocused)
     .onHover { isHovered = $0 }
     .accessibilityLabel("歌单：\(item.name)")
     .accessibilityHint(subtitle)
@@ -333,6 +337,7 @@ struct SonglistDetailView: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name)
           .font(Theme.display())
+          .tracking(Theme.tracking(for: 32))
           .foregroundStyle(Theme.text)
           .lineLimit(2)
         Text(headerMeta(item))
@@ -366,12 +371,12 @@ struct SonglistDetailView: View {
         playAll()
       } label: {
         Label("播放全部", systemImage: "play.fill")
-          .font(.system(size: 13, weight: .semibold))
+          .font(Theme.body(.semibold))
           .padding(.horizontal, 6)
       }
       .buttonStyle(.borderedProminent)
       .tint(Theme.accent)
-      .foregroundStyle(.black)
+      .foregroundStyle(Theme.textOnAccent)
       .disabled(songs.isEmpty)
       .help("按顺序播放整个歌单")
 
@@ -393,29 +398,8 @@ struct SonglistDetailView: View {
   }
 
   private var columnHeader: some View {
-    HStack(spacing: 12) {
-      Text("#")
-        .frame(width: 28, alignment: .leading)
-      Color.clear.frame(width: 40, height: 12)
-      Text("歌曲")
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text("专辑")
-        .frame(width: 200, alignment: .leading)
-      Image(systemName: "heart")
-        .frame(width: 24)
-      Text("时长")
-        .frame(width: 44, alignment: .trailing)
-      Color.clear.frame(width: 24, height: 12)
-    }
-    .font(Theme.caption())
-    .foregroundStyle(Theme.text2)
-    .padding(.horizontal, 20)
-    .padding(.bottom, 6)
-    .overlay(alignment: .bottom) {
-      Rectangle()
-        .fill(Theme.separator)
-        .frame(height: 1)
-    }
+    SongTableHeader(showIndex: true, showAlbum: true)
+      .padding(.horizontal, 8)
   }
 
   @ViewBuilder private var listBody: some View {

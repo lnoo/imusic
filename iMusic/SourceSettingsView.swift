@@ -126,7 +126,7 @@ struct SourceSettingsView: View {
               Image(systemName: enabled ? "checkmark.square.fill" : "square")
                 .foregroundStyle(enabled ? Theme.accent : Theme.text2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
             .help(enabled ? "停用此源" : "启用此源（最多 3 个）")
 
             VStack(alignment: .leading, spacing: 1) {
@@ -144,14 +144,14 @@ struct SourceSettingsView: View {
               Button { moveEnabled(info.id, by: -1) } label: {
                 Image(systemName: "chevron.up")
               }
-              .buttonStyle(.plain)
+              .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
               .foregroundStyle(Theme.text2)
               .disabled(rank == 0)
               .help("提高优先级")
               Button { moveEnabled(info.id, by: 1) } label: {
                 Image(systemName: "chevron.down")
               }
-              .buttonStyle(.plain)
+              .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
               .foregroundStyle(Theme.text2)
               .disabled(rank == api.enabledSourceIds.count - 1)
               .help("降低优先级")
@@ -178,7 +178,7 @@ struct SourceSettingsView: View {
         } label: {
           Label("重新加载", systemImage: "arrow.clockwise")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption())
         .foregroundStyle(Theme.text2)
         .help("按当前顺序重新加载全部启用源")
@@ -203,7 +203,7 @@ struct SourceSettingsView: View {
         Button { exportSources() } label: {
           Label("导出源", systemImage: "square.and.arrow.up")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption(.semibold))
         .foregroundStyle(Theme.accent)
         .disabled(api.list.isEmpty)
@@ -321,7 +321,7 @@ struct SourceSettingsView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
           }
-          .buttonStyle(.plain)
+          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
           .foregroundStyle(.black)
           .background(Capsule().fill(canSubmit ? Theme.accent : Theme.cardHover))
           .disabled(!canSubmit)
@@ -340,7 +340,7 @@ struct SourceSettingsView: View {
           Label(importMode == .js ? "选择 .js 文件" : "选择 .json 清单",
                 systemImage: "folder")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption(.semibold))
         .foregroundStyle(Theme.accent)
         .disabled(busy)
@@ -400,7 +400,7 @@ struct SourceSettingsView: View {
           Text("导入全部可用 (\(max(0, manifest.count - importedEntryIDs.count)))")
             .font(Theme.caption(.semibold))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .foregroundStyle(Theme.accent)
         .disabled(busy || importedEntryIDs.count >= manifest.count || remainingSlots == 0)
 
@@ -409,7 +409,7 @@ struct SourceSettingsView: View {
         Button("清空清单") {
           manifest = []; manifestLabel = ""; importedEntryIDs = []; entryFilter = ""
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption())
         .foregroundStyle(Theme.text2)
       }
@@ -452,7 +452,7 @@ struct SourceSettingsView: View {
         Button("导入") {
           Task { await importEntry(entry) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption(.semibold))
         .foregroundStyle(Theme.accent)
         .disabled(busy)
@@ -490,11 +490,11 @@ struct SourceSettingsView: View {
             Spacer()
             HStack(spacing: 8) {
               Button(api.isEnabled(id: info.id) ? "停用" : "启用") { toggleEnabled(info.id) }
-                .buttonStyle(.plain)
+                .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
                 .font(Theme.caption(.semibold))
                 .foregroundStyle(api.isEnabled(id: info.id) ? Theme.accent : Theme.text)
               Button("删除") { api.remove(ids: [info.id]); Task { await state.reloadSource() } }
-                .buttonStyle(.plain)
+                .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
                 .font(Theme.caption(.semibold))
                 .foregroundStyle(Theme.danger)
             }

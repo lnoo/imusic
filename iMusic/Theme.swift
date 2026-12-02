@@ -34,7 +34,8 @@ enum Theme {
   static let spaceMD: CGFloat = 16
   static let spaceLG: CGFloat = 24
 
-  // MARK: 字阶（Spotify Mix 风格：标题特粗、正文紧凑）
+  // MARK: 字阶（Apple 排印：字号越大字距越紧，正文保持近零字距）
+  // 跟踪值按字号分级；大标题负字距、正文近零，避免固定 tracking 在不同字号处失衡。
   static func caption(_ weight: Font.Weight = .medium) -> Font {
     .system(size: 11, weight: weight)
   }
@@ -57,6 +58,16 @@ enum Theme {
     .system(size: 10, weight: weight, design: .monospaced)
   }
 
+  /// 按字号分级的字距（Apple：大字号收紧、正文近零）
+  static func tracking(for fontSize: CGFloat) -> CGFloat {
+    switch fontSize {
+    case 28...: return -0.02
+    case 20..<28: return -0.01
+    case 13..<20: return -0.005
+    default: return 0
+    }
+  }
+
   // MARK: 通用组件样式
   /// 绿色圆形播放键（Spotify 灵魂组件）
   static func playButtonBG(enabled: Bool, hovered: Bool = false) -> some View {
@@ -67,6 +78,10 @@ enum Theme {
     RoundedRectangle(cornerRadius: radiusRow, style: .continuous)
       .stroke(separator, lineWidth: 1)
   }
+
+  // MARK: 语义状态
+  static let focusRing = Color(hex: 0x1DB954).opacity(0.9)
+  static let textOnAccent = Color.black
 }
 
 extension Color {

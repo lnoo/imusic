@@ -84,6 +84,7 @@ final class SearchService {
   private struct BoardSlice: Sendable {
     var id: String
     var items: [MusicInfo]
+    var error: String? // 单榜失败原因；成功为 nil
   }
   private struct SearchJob: Sendable {
     var id: String
@@ -155,6 +156,9 @@ final class SearchService {
   var homeCharts: [String: [MusicInfo]] = [:]
   var homeChartsLoading = false
   var homeChartsError: String?
+  /// 单榜失败原因（key = HomeBoard.id），随 homeCharts 同步写入/清除。
+  /// nil = 该榜从未预取或本次正常返回；首页卡片据此区分"点击进入查看"与"点击进入重试"。
+  var homeChartsErrors: [String: String] = [:]
   /// 当前正在拉取的源（主页只转对应源的菊花，不锁全页）
   var loadingSourceId: String?
 
@@ -182,10 +186,52 @@ final class SearchService {
   /// 主页一次预取的榜单数上限（目录可含数十榜，其余卡片点进详情再拉）
   static let homeChartsPrefetchLimit = 8
 
-  /// 当前生效的榜单目录：动态优先，静态兜底
+  /// 当前生效的榜单目录：动态优先，静态兜底；再叠加自定义排序（排过的置前，其余保持目录序）
   func boards(for sourceId: String) -> [HomeBoard] {
-    if let dyn = boardCatalog[sourceId], !dyn.isEmpty { return dyn }
-    return HomeBoards.boards(for: sourceId)
+    let catalog = (boardCatalog[sourceId].flatMap { $0.isEmpty ? nil : $0 }) ?? HomeBoards.boards(for: sourceId)
+    guard let order = boardOrder[sourceId], !order.isEmpty else { return catalog }
+    let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    let sorted = catalog.compactMap { b -> (Int, HomeBoard)? in rank[b.id].map { ($0, b) } }
+      .sorted { $0.0 < $1.0 }
+      .map(\.1)
+    return sorted + catalog.filter { rank[$0.id] == nil }
+  }
+
+  // MARK: 榜单自定义排序（纯前端：主页拖拽卡片置前；UserDefaults 按源持久化）
+  // 顺序作用在 boards(for:) 出口：卡片网格展示与主页前 8 张预取共用，喜欢的榜自动获得 Top3 预览。
+  static let boardOrderKeyPrefix = "home.boardOrder."
+  /// sourceId -> 自定义排序的 board id 前缀；目录里未收录的榜按原目录序排在尾部
+  private var boardOrder: [String: [String]] = [:]
+
+  /// 启动时恢复全部已持久化的自定义排序（主页 .task 首行调用，避免渲染期读盘）
+  func loadBoardOrders() {
+    let d = UserDefaults.standard
+    for key in d.dictionaryRepresentation().keys where key.hasPrefix(Self.boardOrderKeyPrefix) {
+      boardOrder[String(key.dropFirst(Self.boardOrderKeyPrefix.count))] = d.stringArray(forKey: key)
+    }
+  }
+
+  /// 是否有该源的自定义排序（控制"恢复默认排序"按钮显隐）
+  func hasCustomBoardOrder(for sourceId: String) -> Bool {
+    !(boardOrder[sourceId]?.isEmpty ?? true)
+  }
+
+  /// 拖拽落点换位：drag 移到 target 当前位置，其余相对顺序不变，立即落盘
+  func moveBoard(source sourceId: String, drag: HomeBoard, onto target: HomeBoard) {
+    var list = boards(for: sourceId)
+    guard let from = list.firstIndex(where: { $0.id == drag.id }),
+          let to = list.firstIndex(where: { $0.id == target.id }), from != to else { return }
+    let item = list.remove(at: from)
+    list.insert(item, at: list.firstIndex(where: { $0.id == target.id })!)
+    let ids = list.map(\.id)
+    boardOrder[sourceId] = ids
+    UserDefaults.standard.set(ids, forKey: Self.boardOrderKeyPrefix + sourceId)
+  }
+
+  /// 清除该源自定义排序（恢复目录默认序）
+  func resetBoardOrder(for sourceId: String) {
+    boardOrder[sourceId] = nil
+    UserDefaults.standard.removeObject(forKey: Self.boardOrderKeyPrefix + sourceId)
   }
 
   /// 按 id 查榜（动态 + 静态都查；详情页用）
@@ -250,9 +296,9 @@ final class SearchService {
       for b in boards {
         group.addTask {
           do {
-            return BoardSlice(id: b.id, items: try await HomeBoardFetcher.fetch(b, limit: limitPerBoard))
+            return BoardSlice(id: b.id, items: try await HomeBoardFetcher.fetch(b, limit: limitPerBoard), error: nil)
           } catch {
-            return BoardSlice(id: b.id, items: [])
+            return BoardSlice(id: b.id, items: [], error: error.localizedDescription)
           }
         }
       }
@@ -260,8 +306,16 @@ final class SearchService {
       for await p in group { acc.append(p) }
       return acc
     }
-    // 只合并本次源的榜，保留其他源已有数据
-    for p in parts { homeCharts[p.id] = p.items }
+    // 只合并本次源的榜，保留其他源已有数据。
+    // 单榜失败(空结果)不冲掉内存里已有的有效预览（与磁盘缓存"空结果不落盘"对齐），仅记录错误。
+    for p in parts {
+      if p.error != nil, !(homeCharts[p.id]?.isEmpty ?? true) {
+        homeChartsErrors[p.id] = p.error
+      } else {
+        homeCharts[p.id] = p.items
+        homeChartsErrors[p.id] = p.error // 成功/正常空结果时清除旧错误
+      }
+    }
     if parts.allSatisfy({ $0.items.isEmpty }) {
       self.homeChartsError = "榜单加载失败，请检查网络后重试"
     } else {
