@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Observation
 // Xcode 27 构建期会跑 AppIntentsMetadataExtractor；显式链接 AppIntents 可避免
 // “Metadata extraction skipped, no AppIntents.framework dependency found” 警告。
@@ -8,6 +9,36 @@ import AppIntents
 // + useInitUserApi.ts（status->构建apis/qualityList/apiInitPromise）
 // + useSettingSync.ts（watch apiSource 切换即重载）
 // 100% 现代 Observation 框架：细粒度精准追踪，零冗余重绘
+
+/// 外观模式：跟随系统 / 浅色 / 深色（UserDefaults 持久化，根视图据此注入 preferredColorScheme）
+enum AppearanceMode: String, CaseIterable, Sendable {
+  case system, light, dark
+
+  var colorScheme: ColorScheme? {
+    switch self {
+    case .system: return nil
+    case .light: return .light
+    case .dark: return .dark
+    }
+  }
+
+  /// 给 AppKit 窗口设 `window.appearance` 用的对应值（系统档为 nil，即跟随系统、不可写死某一外观）
+  var nsAppearance: NSAppearance? {
+    switch self {
+    case .system: return nil
+    case .light: return NSAppearance(named: .aqua)
+    case .dark: return NSAppearance(named: .darkAqua)
+    }
+  }
+
+  var label: String {
+    switch self {
+    case .system: return "跟随系统"
+    case .light: return "浅色"
+    case .dark: return "深色"
+    }
+  }
+}
 
 @Observable @MainActor
 final class AppState {
@@ -19,6 +50,11 @@ final class AppState {
   let library = LibraryStore.shared
   let downloads = DownloadStore.shared
   let openApi = OpenApiServer()
+
+  /// 外观模式（默认跟随系统）；didSet 写穿 UserDefaults，与既有设置存储惯例一致
+  var appearanceMode: AppearanceMode = AppearanceMode(rawValue: UserDefaults.standard.string(forKey: "appearance.mode") ?? "") ?? .system {
+    didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearance.mode") }
+  }
 
   init() {
     player.attach(engine: engine)
@@ -238,6 +274,7 @@ struct iMusicApp: App {
         .environment(state.downloads)
         .frame(minWidth: 980, minHeight: 640)
         .focusEffectDisabled()
+        .windowAppearance(state.appearanceMode)
     }
     .windowStyle(.titleBar)
     .windowToolbarStyle(.unified(showsTitle: false))
@@ -245,8 +282,10 @@ struct iMusicApp: App {
     // 顶部菜单栏：暂停/上一首/下一首
     MenuBarExtra {
       MenuBarView()
+        .environment(state)
         .environment(state.player)
         .focusEffectDisabled()
+        .windowAppearance(state.appearanceMode)
     } label: {
       MenuBarLabel()
         .environment(state.player)
@@ -259,6 +298,7 @@ struct iMusicApp: App {
         .environment(state.api)
         .environment(state.engine)
         .focusEffectDisabled()
+        .windowAppearance(state.appearanceMode)
     }
   }
 }

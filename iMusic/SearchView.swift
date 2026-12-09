@@ -69,7 +69,7 @@ struct SearchView: View {
           }
           .pickerStyle(.menu)
           .labelsHidden()
-          .tint(Theme.accent)
+          .tint(Theme.accentText)
         }
         .padding(.horizontal, 24)
         .padding(.top, 16)
@@ -83,7 +83,7 @@ struct SearchView: View {
       }
       .padding(.bottom, 20)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .spotifyScrollbar()
+      .glassScrollEdges()
     }
     .task { await search.loadHotWords() }
   }
@@ -135,7 +135,7 @@ struct SearchView: View {
             }
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
-            .spotifyScrollbar()
+            .glassScrollEdges()
             // 附件挂在滚动内容里才能拿到宿主 NSScrollView；token 变化即回顶
             .scrollToTop(token: scrollToken)
           }
@@ -196,7 +196,7 @@ struct SearchView: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 20)
-            .spotifyScrollbar()
+            .glassScrollEdges()
           }
         }
       }
@@ -219,7 +219,7 @@ struct SearchView: View {
             Text(SourceRegistry.capability(id: src.rawValue)?.displayName ?? src.rawValue)
           }
           .font(Theme.caption(.semibold))
-          .foregroundStyle(selected ? Theme.accent : Theme.text2)
+          .foregroundStyle(selected ? Theme.accentText : Theme.text2)
           .padding(.horizontal, 10)
           .padding(.vertical, 5)
           .background(

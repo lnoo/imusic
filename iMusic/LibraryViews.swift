@@ -8,6 +8,7 @@ struct PlaylistView: View {
   var playlistId: String
   @State private var newName = ""
   @State private var renaming = false
+  @State private var selectedSongID: String?
 
   var body: some View {
     if let pl = library.playlists.first(where: { $0.id == playlistId }) {
@@ -72,23 +73,17 @@ struct PlaylistView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
 
-          ScrollView {
-            LazyVStack(spacing: 0) {
-              ForEach(Array(pl.songs.enumerated()), id: \.element.id) { i, song in
-                SongRow(song: song, queue: pl.songs, playlistId: playlistId, showIndex: i + 1)
-                if i < pl.songs.count - 1 {
-                  Rectangle()
-                    .fill(Theme.separator)
-                    .padding(.leading, 76)
-                    .padding(.trailing, 12)
-                    .frame(height: 1)
-                }
-              }
+          List(selection: $selectedSongID) {
+            ForEach(Array(pl.songs.enumerated()), id: \.element.id) { i, song in
+              SongRow(song: song, queue: pl.songs, playlistId: playlistId, showIndex: i + 1, inSystemList: true)
+                .tag(song.id)
+                .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 8)
-            .spotifyScrollbar()
           }
+          .listStyle(.plain)
+          .scrollContentBackground(.hidden)
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -119,6 +114,7 @@ struct PlaylistView: View {
 struct HistoryView: View {
   @Environment(LibraryStore.self) private var library
   @Environment(PlayerStore.self) private var player
+  @State private var selectedSongID: String?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -148,23 +144,17 @@ struct HistoryView: View {
         SongTableHeader()
           .padding(.horizontal, 16)
 
-        ScrollView {
-          LazyVStack(spacing: 0) {
-            ForEach(Array(library.history.enumerated()), id: \.element.id) { i, song in
-              SongRow(song: song, queue: library.history, showIndex: i + 1)
-              if i < library.history.count - 1 {
-                Rectangle()
-                  .fill(Theme.separator)
-                  .padding(.leading, 76)
-                  .padding(.trailing, 12)
-                  .frame(height: 1)
-              }
-            }
+        List(selection: $selectedSongID) {
+          ForEach(Array(library.history.enumerated()), id: \.element.id) { i, song in
+            SongRow(song: song, queue: library.history, showIndex: i + 1, inSystemList: true)
+              .tag(song.id)
+              .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
           }
-          .padding(.vertical, 6)
-          .padding(.horizontal, 8)
-          .spotifyScrollbar()
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -204,39 +194,32 @@ struct DownloadsView: View {
           description: "可在歌曲右键菜单中选择「下载」"
         )
       } else {
-        ScrollView {
-          LazyVStack(spacing: 4) {
-            ForEach(downloads.tasks) { t in
-              HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                  Text("\(t.song.name) - \(t.song.singer)")
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                  Text(t.state)
-                    .font(.caption)
-                    .foregroundStyle(Theme.text2)
-                }
-                Spacer()
-                ProgressView(value: t.progress)
-                  .tint(Theme.accent)
-                  .frame(width: 140)
-                if t.progress < 1, t.state.hasPrefix("下载中") {
-                  Button("取消", role: .destructive) { downloads.cancel(t.id) }
-                    .controlSize(.small)
-                }
+        List {
+          ForEach(downloads.tasks) { t in
+            HStack(spacing: 12) {
+              VStack(alignment: .leading, spacing: 2) {
+                Text("\(t.song.name) - \(t.song.singer)")
+                  .foregroundStyle(Theme.text)
+                  .lineLimit(1)
+                Text(t.state)
+                  .font(.caption)
+                  .foregroundStyle(Theme.text2)
               }
-              .padding(.horizontal, 12)
-              .padding(.vertical, 10)
-              .background(
-                RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous)
-                  .fill(Theme.card)
-              )
+              Spacer()
+              ProgressView(value: t.progress)
+                .frame(width: 140)
+              if t.progress < 1, t.state.hasPrefix("下载中") {
+                Button("取消", role: .destructive) { downloads.cancel(t.id) }
+                  .controlSize(.small)
+              }
             }
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
           }
-          .padding(.horizontal, 16)
-          .padding(.vertical, 8)
-          .spotifyScrollbar()
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

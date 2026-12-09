@@ -3,7 +3,6 @@ import SwiftUI
 struct PlayAllButton: View {
   var count: Int
   var action: () -> Void
-  @State private var isHovered = false
 
   private var isEnabled: Bool { count > 0 }
   private var helpText: String {
@@ -14,39 +13,13 @@ struct PlayAllButton: View {
     Button(action: action) {
       Label("播放全部", systemImage: "play.fill")
         .font(Theme.body(.semibold))
-        .frame(minWidth: 92, minHeight: 40)
     }
-    .buttonStyle(PlayAllButtonStyle(hovered: isHovered))
+    .buttonStyle(.glassProminent)
+    .tint(Theme.accent)
     .disabled(!isEnabled)
-    .onHover { isHovered = $0 && isEnabled }
     .help(helpText)
     .accessibilityLabel("播放全部")
     .accessibilityHint(helpText)
-  }
-}
-
-private struct PlayAllButtonStyle: ButtonStyle {
-  var hovered: Bool
-  @Environment(\.isEnabled) private var isEnabled
-
-  func makeBody(configuration: Configuration) -> some View {
-    let fill: Color
-    if !isEnabled {
-      fill = Theme.cardHover
-    } else if configuration.isPressed {
-      fill = Theme.accent.opacity(0.82)
-    } else {
-      fill = hovered ? Theme.accentHover : Theme.accent
-    }
-
-    return configuration.label
-      .foregroundStyle(isEnabled ? Theme.sidebar : Theme.text2)
-      .background(
-        RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous)
-          .fill(fill)
-      )
-      .opacity(isEnabled ? 1 : 0.72)
-      .scaleEffect(configuration.isPressed ? 0.98 : 1)
   }
 }
 

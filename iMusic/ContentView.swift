@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-// MARK: - Spotify 深色 UI：纯黑侧栏 / #121212 内容区 / 全宽底部播放条
+// MARK: - Spotify 双外观 UI：侧栏 + 内容区 + 全宽底部播放条（外观由设置驱动）
 
 // MARK: - 主框架 (ContentView)：侧栏 + 内容 + 全宽播放条
 struct ContentView: View {
@@ -44,14 +44,11 @@ struct ContentView: View {
         }
       }
       
-      HStack(spacing: 0) {
+      // 系统分栏：侧边栏自动 adopt Liquid Glass 浮动形态；播放条浮于详情底部（玻璃层）
+      NavigationSplitView {
         SidebarView(sel: $sel)
-          .frame(width: 232)
-
-        Rectangle()
-          .fill(Theme.separator)
-          .frame(width: 1)
-
+          .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 300)
+      } detail: {
         ZStack {
           detail
             .id(sel)
@@ -59,19 +56,25 @@ struct ContentView: View {
               insertion: .move(edge: navDirection).combined(with: .opacity),
               removal: .move(edge: navDirection == .trailing ? .leading : .trailing).combined(with: .opacity)
             ))
+
+          // 浮动播放条：玻璃层悬于内容之上，内容可从其下滚过（边缘渐隐见 glassScrollEdges）
+          VStack(spacing: 0) {
+            Spacer()
+            PlayerBar(sel: $sel)
+              .padding(.horizontal, 14)
+              .padding(.bottom, 12)
+          }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(Theme.bg.backgroundExtensionEffect())
         .clipped()
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: sel)
+        .glassScrollEdges(.bottom)
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-      PlayerBar(sel: $sel)
-        .zIndex(1)
     }
-    .background(Theme.sidebar)
-    .preferredColorScheme(.dark)
+    .preferredColorScheme(state.appearanceMode.colorScheme)
+    // 工具栏搜索框等 AppKit 控件 focus 时不画系统边框（焦点无可见指示为产品取舍）
+    .suppressFocusRing()
     // 源脚本更新提示统一走顶部横幅（SourceUpdateBannerView）：
     // onChange 兜运行中收到的 alert，onAppear 兜视图安装前已存在的 alert
     .onChange(of: state.api.updateAlert) { _, newAlert in
@@ -109,54 +112,37 @@ struct ContentView: View {
         }
       }
 
-      ToolbarItem(placement: .primaryAction) {
-        HStack(spacing: 6) {
-          Image(systemName: "magnifyingglass")
-            .font(Theme.body())
-            .foregroundStyle(Theme.text2)
-          TextField("搜索歌曲、歌手、专辑", text: $search.keyword)
-            .frame(width: 220)
-            .onSubmit {
-              search.clearSuggestions()
-              let kw = search.keyword
-              sel = .search
-              Task {
-                if search.searchMode == .songlists {
-                  await search.searchSonglists(keyword: kw)
-                } else {
-                  await search.searchAll(keyword: kw)
-                }
-              }
-            }
-          // 输入触发 mg 搜索提示（250ms 防抖）
-          .onChange(of: search.keyword) { _, kw in
-            if kw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-              search.clearSuggestions()
-            } else {
-              search.suggest(kw)
-            }
-          }
+    }
+    // 系统搜索：工具栏玻璃搜索域 + 系统建议呈现（替代自绘搜索栏与下拉浮层）
+    .searchable(text: $search.keyword, placement: .toolbar)
+    .searchSuggestions {
+      ForEach(search.suggestions.prefix(8), id: \.self) { word in
+        Button(word) {
+          search.clearSuggestions()
+          search.keyword = word
+          sel = .search
+          Task { await search.searchAll(keyword: word) }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-          RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-            .fill(Theme.field)
-        )
-        // 搜索建议下拉（mg tipSearch）
-        .overlay(alignment: .topLeading) {
-          if search.showSuggestions, !search.suggestions.isEmpty {
-            SuggestionsDropdown(items: search.suggestions) { word in
-              search.clearSuggestions()
-              search.keyword = word
-              sel = .search
-              Task { await search.searchAll(keyword: word) }
-            }
-            .offset(y: 36)
-            .frame(width: 240, alignment: .leading)
-            .zIndex(10)
-          }
+      }
+    }
+    .onSubmit(of: .search) {
+      search.clearSuggestions()
+      let kw = search.keyword
+      sel = .search
+      Task {
+        if search.searchMode == .songlists {
+          await search.searchSonglists(keyword: kw)
+        } else {
+          await search.searchAll(keyword: kw)
         }
+      }
+    }
+    // 输入触发 mg 搜索提示（250ms 防抖，防抖在 SearchService 内）
+    .onChange(of: search.keyword) { _, kw in
+      if kw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        search.clearSuggestions()
+      } else {
+        search.suggest(kw)
       }
     }
     .task { await state.reloadSource() }

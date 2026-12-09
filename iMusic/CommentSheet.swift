@@ -30,7 +30,7 @@ struct CommentSheet: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .tint(Theme.accent)
+        .tint(Theme.accentText)
         .frame(width: 180)
         Button("关闭") { dismiss() }
           .buttonStyle(.plain)
@@ -80,7 +80,7 @@ struct CommentSheet: View {
             Button("加载更多") { Task { await load(more: true) } }
               .buttonStyle(.plain)
               .font(Theme.caption(.semibold))
-              .foregroundStyle(Theme.accent)
+              .foregroundStyle(Theme.accentText)
               .disabled(loading)
           } else if !loading && items.isEmpty && error == nil {
             Text("暂无评论").font(Theme.body()).foregroundStyle(Theme.text2)
@@ -89,11 +89,10 @@ struct CommentSheet: View {
         }
         .padding(16)
       }
-      .spotifyScrollbar()
+      .glassScrollEdges()
     }
     .padding(16)
-    .background(Theme.bg)
-    .preferredColorScheme(.dark)
+    // 背景交还系统 sheet 玻璃层（不再自绘实色）
     .task { await load(more: false) }
     .onChange(of: kind) { _, _ in Task { await load(more: false) } }
   }

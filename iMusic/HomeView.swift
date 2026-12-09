@@ -85,7 +85,7 @@ struct HomeView: View {
         boardCards
       }
       .padding(Theme.spaceLG)
-      .spotifyScrollbar()
+      .glassScrollEdges()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
@@ -264,6 +264,7 @@ struct BoardDetailView: View {
   @State private var didLoad = false
   @State private var errorText: String?
   @State private var updatedAt: Date?
+  @State private var selectedSongID: String?
 
   private var board: HomeBoard? { search.board(id: boardId) }
 
@@ -291,23 +292,51 @@ struct BoardDetailView: View {
   }
 
   var body: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 14) {
-        if board != nil {
-          detailHeader
-          actionBar
-          columnHeader
-          listBody
-        } else {
-          EmptyStateView(
-            title: "榜单不存在",
-            systemImage: "exclamationmark.triangle",
-            description: ""
-          )
+    Group {
+      if board != nil {
+        List(selection: $selectedSongID) {
+          Section {
+            detailHeader
+              .listRowInsets(EdgeInsets(top: 24, leading: 24, bottom: 7, trailing: 24))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
+            actionBar
+              .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
+            columnHeader
+              .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
+          }
+          if songs.isEmpty {
+            Section {
+              listPlaceholder
+                .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+          } else {
+            Section {
+              ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+                SongRow(song: song, queue: songs, showIndex: i + 1, inSystemList: true)
+                  .tag(song.id)
+                  .listRowInsets(EdgeInsets(top: 3, leading: 24, bottom: 3, trailing: 24))
+                  .listRowBackground(Color.clear)
+                  .listRowSeparator(.hidden)
+              }
+            }
+          }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+      } else {
+        EmptyStateView(
+          title: "榜单不存在",
+          systemImage: "exclamationmark.triangle",
+          description: ""
+        )
       }
-      .padding(24)
-      .spotifyScrollbar()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
@@ -327,7 +356,7 @@ struct BoardDetailView: View {
           if !displayCategory.isEmpty {
             Text(displayCategory)
               .font(Theme.caption(.semibold))
-              .foregroundStyle(Theme.accent)
+              .foregroundStyle(Theme.accentText)
           }
         }
         Text(subtitleText)
@@ -349,8 +378,8 @@ struct BoardDetailView: View {
           .font(Theme.body(.semibold))
           .padding(.horizontal, 6)
       }
-      .buttonStyle(.borderedProminent)
-      .tint(Theme.accent)
+      .buttonStyle(.glassProminent)
+      .tint(Theme.accentText)
       .foregroundStyle(Theme.textOnAccent)
       .disabled(songs.isEmpty)
 
@@ -359,9 +388,8 @@ struct BoardDetailView: View {
       } label: {
         Label("随机播放", systemImage: "shuffle")
       }
-      .buttonStyle(.bordered)
+      .buttonStyle(.glass)
       .tint(Theme.text2)
-      .foregroundStyle(.white)
       .disabled(songs.isEmpty)
 
       if loading && !songs.isEmpty {
@@ -376,9 +404,8 @@ struct BoardDetailView: View {
       } label: {
         Label(loading ? "刷新中…" : "刷新", systemImage: "arrow.clockwise")
       }
-      .buttonStyle(.bordered)
+      .buttonStyle(.glass)
       .tint(Theme.text2)
-      .foregroundStyle(.white)
       .controlSize(.small)
       .disabled(loading)
     }
@@ -393,35 +420,22 @@ struct BoardDetailView: View {
 
   // MARK: 歌曲表
 
-  @ViewBuilder private var listBody: some View {
-    if songs.isEmpty {
-      if loading || !didLoad {
-        HStack {
-          Spacer()
-          ProgressView()
-            .scaleEffect(1.2)
-            .padding(.vertical, 36)
-          Spacer()
-        }
-      } else {
-        EmptyStateView(
-          title: errorText ?? "该榜单暂无数据",
-          systemImage: "chart.bar.xaxis",
-          description: "点击刷新重试",
-          action: { Task { await load(force: true) } }
-        )
+  @ViewBuilder private var listPlaceholder: some View {
+    if loading || !didLoad {
+      HStack {
+        Spacer()
+        ProgressView()
+          .scaleEffect(1.2)
+          .padding(.vertical, 36)
+        Spacer()
       }
     } else {
-      LazyVStack(spacing: 0) {
-        ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
-          SongRow(song: song, queue: songs, showIndex: i + 1)
-          if i < songs.count - 1 {
-            Divider()
-              .padding(.leading, 60)
-          }
-        }
-      }
-      .padding(8)
+      EmptyStateView(
+        title: errorText ?? "该榜单暂无数据",
+        systemImage: "chart.bar.xaxis",
+        description: "点击刷新重试",
+        action: { Task { await load(force: true) } }
+      )
     }
   }
 
@@ -472,7 +486,11 @@ private struct RandomListenModule: View {
   @Environment(PlayerStore.self) private var player
   @Environment(LibraryStore.self) private var library
   @State private var isHovered = false
-  @FocusState private var isFocused: Bool
+  // 封面旋转状态机：匀速锚点 + 暂停减速（角度由 spinAngle(at:) 纯函数推导，切换连续）
+  @State private var spinBaseAngle: Double = 0
+  @State private var spinAnchor: Date?
+  @State private var decelStart: Date?
+  @State private var decelFromAngle: Double = 0
 
   /// 悬停是否真的产生反馈（禁用时不给悬停色）
   private var isHot: Bool { isHovered && !isDisabled }
@@ -518,7 +536,8 @@ private struct RandomListenModule: View {
   private var phase: Phase {
     if hasActiveQueue {
       switch player.playbackState {
-      case .idle, .loading: return .loading
+      case .loading: return .loading
+      case .idle: return .paused // 预装待播（stage 后已装载未解析，等同暂停相位）
       case .failed: return .failed
       case .ready: return player.isPlaying ? .playing : .paused
       }
@@ -573,16 +592,85 @@ private struct RandomListenModule: View {
     }
   }
 
+  /// 当前歌曲封面（有当前歌曲即显示，随其切换；无则图标盘）
+  private var coverURLString: String? {
+    guard let url = player.current?.picUrl, !url.isEmpty else { return nil }
+    return url
+  }
+
+  private var isSpinning: Bool { spinAnchor != nil || decelStart != nil }
+
+  /// 旋转角（30°/s）：进入播放 1s 加速、暂停 0.8s 减速到静止，锚点切换保证角度连续
+  private func spinAngle(at date: Date) -> Double {
+    if let spinAnchor {
+      let t = date.timeIntervalSince(spinAnchor)
+      let ramp = 1.0
+      let dist = t < ramp ? 30 * (t * t / (2 * ramp)) : 30 * (ramp / 2 + (t - ramp))
+      return spinBaseAngle + dist
+    }
+    if let decelStart {
+      let t = date.timeIntervalSince(decelStart)
+      let decel = 0.8
+      let dist = t >= decel ? 30 * decel / 2 : 30 * (t - t * t / (2 * decel))
+      return decelFromAngle + dist
+    }
+    return spinBaseAngle
+  }
+
+  /// 封面盘：旋转封面（静止层的高光/描边/主轴点不参与旋转）+ 阴影；无封面时为静态 shuffle 图标盘
+  private var spinningDisc: some View {
+    ZStack {
+      Group {
+        if isSpinning {
+          TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            discCover.rotationEffect(.degrees(spinAngle(at: timeline.date)))
+          }
+        } else {
+          discCover.rotationEffect(.degrees(spinBaseAngle))
+        }
+      }
+      .shadow(color: Color.black.opacity(0.45), radius: 12, y: 5)
+      Circle()
+        .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0)], startPoint: .top, endPoint: .center))
+        .frame(width: 124, height: 124)
+      Circle()
+        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+        .frame(width: 124, height: 124)
+      Circle()
+        .fill(Theme.bg)
+        .frame(width: 10, height: 10)
+        .overlay { Circle().stroke(Color.white.opacity(0.35), lineWidth: 1) }
+    }
+    .frame(width: 124, height: 124)
+    .scaleEffect(isHovered && !isDisabled ? 1.03 : 1)
+    .animation(.spring(response: 0.35, dampingFraction: 0.75), value: isHovered)
+    .allowsHitTesting(false)
+  }
+
+  private var discCover: some View {
+    Group {
+      if let url = coverURLString {
+        CoverThumb(url: url, size: 124, cornerRadius: 62)
+          .id(url)
+          .transition(.asymmetric(insertion: .scale(scale: 0.85).combined(with: .opacity), removal: .opacity))
+      } else {
+        ZStack {
+          Circle().fill(Theme.field)
+          Image(systemName: "shuffle")
+            .font(.system(size: 30, weight: .semibold))
+            .foregroundStyle(Theme.accentText)
+        }
+        .frame(width: 124, height: 124)
+      }
+    }
+    .animation(.easeInOut(duration: 0.3), value: coverURLString)
+  }
+
   var body: some View {
     Button(action: performPrimaryAction) {
       ZStack {
-        // 底层：音乐律动 shader 背景（自走 PulseBus，无需 SwiftUI 状态驱动）
-        PulseShaderView()
-          .allowsHitTesting(false)
-        // 中层：旋转唱片（封面盘 + 唱针；径向频谱环在 shader 里绕盘一圈）
-        // 备选：MascotSpriteView 流萤精灵宠物（在 RandomListenMascot.swift，随时可换回）
-        VinylDiscView(coverURL: player.current?.picUrl)
-          .allowsHitTesting(false)
+        // 底层：卡片填充色（背景 .background 提供）；中层：旋转封面盘（播放旋转、暂停静止保留角度）
+        spinningDisc
           .padding(6)
         // 顶层：进度/失败/禁用仍需图标化状态语义（不靠颜色单独传达）
         if phase.showsProgress {
@@ -608,38 +696,53 @@ private struct RandomListenModule: View {
         RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
           .fill(isHot ? Theme.cardHover : Theme.card)
       )
-      .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
+      // 不加 clipShape：会把封面盘阴影齐卡片边缘截断。背景圆角矩形自身已收角，
+      // 盘面与状态图标均居中不溢出，无需外层裁剪
       .contentShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
     }
     .buttonStyle(.plain)
     .disabled(isDisabled)
-    .onHover {
-      isHovered = $0 && !isDisabled
-      AudioPulse.shared.setHovered($0 && !isDisabled)
-    }
-    .focused($isFocused)
+    .onHover { isHovered = $0 && !isDisabled }
     .focusEffectDisabled()
-    .overlay {
-      if isFocused {
-        RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-          .stroke(Theme.text, lineWidth: 2)
-          .padding(-3)
-      }
-    }
     .help(helpText)
     .accessibilityLabel(accessibilityText)
     .accessibilityValue(controlLabel)
     .accessibilityHint(controlLabel)
-    .onDisappear { AudioPulse.shared.setHovered(false) }
-    .task(id: phase) {
-      // 状态联动 shader：禁用降饱和、失败飘红
-      AudioPulse.shared.setVisual(disabled: phase == .poolEmpty, error: phase == .loadFailed || phase == .failed)
+    .onChange(of: phase) { _, newPhase in
+      if newPhase == .playing {
+        spinBaseAngle = spinAngle(at: Date())
+        spinAnchor = Date()
+        decelStart = nil
+      } else if spinAnchor != nil {
+        decelFromAngle = spinAngle(at: Date())
+        decelStart = Date()
+        spinAnchor = nil
+      }
     }
+    .task(id: decelStart) {
+      guard decelStart != nil else { return }
+      try? await Task.sleep(nanoseconds: 900_000_000)
+      guard let started = decelStart, Date().timeIntervalSince(started) >= 0.8 else { return }
+      spinBaseAngle = spinAngle(at: Date())
+      decelStart = nil
+    }
+    .task { stageFirstSongIfNeeded() }
+    .onChange(of: pool.first?.id) { _, _ in stageFirstSongIfNeeded() }
+    // 预留阴影溢出空间：盘面阴影会越过卡片下沿，留白避免被 LazyVStack 单元格裁断
+    .padding(.bottom, 10)
   }
 
   private func uniqueSongs(_ songs: [MusicInfo]) -> [MusicInfo] {
     var seen = Set<String>()
     return songs.filter { seen.insert($0.id).inserted }
+  }
+
+  /// 默认预装：候选池就绪且尚无当前歌曲时，把首曲装入随机队列并保持暂停（不解析、不播放、不写历史）；
+  /// 用户已在播放其他内容（current 非 nil）时不夺队列。
+  private func stageFirstSongIfNeeded() {
+    guard !hasActiveQueue, player.current == nil, let first = pool.first else { return }
+    player.mode = .shuffle
+    player.stage(first, in: pool, context: randomListenContextID)
   }
 
   private func performPrimaryAction() {
@@ -697,7 +800,7 @@ private struct HomeBoardCard: View {
     case "新歌": return .blue
     case "风格": return .purple
     case "场景": return .teal
-    default: return Theme.accent
+    default: return Theme.accentText
     }
   }
 
@@ -725,7 +828,7 @@ private struct HomeBoardCard: View {
             if !board.category.isEmpty {
               Text(board.category)
                 .font(Theme.caption(.semibold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentText)
             }
           }
 
@@ -741,7 +844,7 @@ private struct HomeBoardCard: View {
                   HStack(spacing: 6) {
                     Text("\(i + 1)")
                       .font(Theme.caption(.bold))
-                      .foregroundStyle(Theme.accent)
+                      .foregroundStyle(Theme.accentText)
                     Text("\(s.name) - \(s.singer)")
                       .font(Theme.caption())
                       .foregroundStyle(Theme.text2)
@@ -776,9 +879,8 @@ private struct HomeBoardCard: View {
           Image(systemName: "play.fill")
             .font(Theme.body(.bold))
             .foregroundStyle(Theme.textOnAccent)
-            .frame(width: 40, height: 40)
-            .background(Circle().fill(Theme.accentHover))
-            .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+            .frame(width: 44, height: 44)
+            .glassEffect(.regular.tint(Theme.accentHover).interactive(), in: Circle())
         }
         .buttonStyle(.plain)
         .help("播放「\(board.name)」")
@@ -793,7 +895,7 @@ private struct HomeBoardCard: View {
     )
     .overlay(
       RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        .stroke(Theme.separator.opacity(isHovered || isFocused ? 1 : 0), lineWidth: 1)
+        .stroke(Theme.separator.opacity(isHovered ? 1 : 0), lineWidth: 1)
     )
     .contentShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
     .animation(Motion.hover(reduceMotion), value: isHovered)
@@ -831,7 +933,7 @@ private struct HomeSectionHeader: View {
       if let actionTitle, let action {
         Button(actionTitle, action: action)
           .buttonStyle(.link)
-          .tint(Theme.accent)
+          .tint(Theme.accentText)
           .controlSize(.small)
       }
     }

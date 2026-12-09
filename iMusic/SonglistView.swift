@@ -23,7 +23,7 @@ struct SonglistBrowseView: View {
         .padding(Theme.spaceLG)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .spotifyScrollbar()
+      .glassScrollEdges()
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
@@ -98,7 +98,7 @@ struct SonglistBrowseView: View {
             Text(sort.name)
           }
           .font(Theme.caption(.semibold))
-          .foregroundStyle(selected ? Theme.accent : Theme.text2)
+          .foregroundStyle(selected ? Theme.accentText : Theme.text2)
           .padding(.horizontal, 10)
           .padding(.vertical, 5)
           .background(
@@ -158,7 +158,7 @@ struct SonglistBrowseView: View {
         Image(systemName: "chevron.down")
           .font(.system(size: 9, weight: .medium))
       }
-      .foregroundStyle(store.selectedTagId.isEmpty ? Theme.text2 : Theme.accent)
+      .foregroundStyle(store.selectedTagId.isEmpty ? Theme.text2 : Theme.accentText)
       .padding(.horizontal, 10)
       .padding(.vertical, 5)
       .background(
@@ -220,7 +220,7 @@ struct SonglistBrowseView: View {
         Button("加载更多") {
           Task { await store.loadMore() }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
         .tint(Theme.text2)
         .controlSize(.small)
         .padding(.vertical, 10)
@@ -310,20 +310,47 @@ struct SonglistDetailView: View {
   @Environment(PlayerStore.self) private var player
   let item: ALSongListItem
   let source: String
+  @State private var selectedSongID: String?
 
   private var songs: [MusicInfo] { store.detailSongs }
 
   var body: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 14) {
+    List(selection: $selectedSongID) {
+      Section {
         detailHeader(item)
+          .listRowInsets(EdgeInsets(top: 24, leading: 24, bottom: 7, trailing: 24))
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
         actionBar
+          .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
         columnHeader
-        listBody
+          .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
       }
-      .padding(Theme.spaceLG)
-      .spotifyScrollbar()
+      if songs.isEmpty {
+        Section {
+          listPlaceholder
+            .listRowInsets(EdgeInsets(top: 7, leading: 24, bottom: 7, trailing: 24))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+      } else {
+        Section {
+          ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
+            SongRow(song: song, queue: songs, showIndex: i + 1, inSystemList: true)
+              .tag(song.id)
+              .listRowInsets(EdgeInsets(top: 3, leading: 24, bottom: 3, trailing: 24))
+              .listRowBackground(Color.clear)
+              .listRowSeparator(.hidden)
+          }
+        }
+      }
     }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
     .task(id: item.id) { await store.loadDetail(item, fromSource: source) }
@@ -374,8 +401,8 @@ struct SonglistDetailView: View {
           .font(Theme.body(.semibold))
           .padding(.horizontal, 6)
       }
-      .buttonStyle(.borderedProminent)
-      .tint(Theme.accent)
+      .buttonStyle(.glassProminent)
+      .tint(Theme.accentText)
       .foregroundStyle(Theme.textOnAccent)
       .disabled(songs.isEmpty)
       .help("按顺序播放整个歌单")
@@ -402,38 +429,22 @@ struct SonglistDetailView: View {
       .padding(.horizontal, 8)
   }
 
-  @ViewBuilder private var listBody: some View {
-    if songs.isEmpty {
-      HStack {
-        Spacer()
-        if store.detailLoading {
-          ProgressView()
-            .scaleEffect(1.2)
-            .padding(.vertical, 36)
-        } else {
-          EmptyStateView(
-            title: store.detailError ?? "歌单暂无歌曲",
-            systemImage: "music.note.list",
-            description: store.detailError == nil ? "" : "点击返回换个歌单"
-          )
-          .frame(maxWidth: 480)
-        }
-        Spacer()
+  @ViewBuilder private var listPlaceholder: some View {
+    HStack {
+      Spacer()
+      if store.detailLoading {
+        ProgressView()
+          .scaleEffect(1.2)
+          .padding(.vertical, 36)
+      } else {
+        EmptyStateView(
+          title: store.detailError ?? "歌单暂无歌曲",
+          systemImage: "music.note.list",
+          description: store.detailError == nil ? "" : "点击返回换个歌单"
+        )
+        .frame(maxWidth: 480)
       }
-    } else {
-      LazyVStack(spacing: 0) {
-        ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
-          SongRow(song: song, queue: songs, showIndex: i + 1)
-          if i < songs.count - 1 {
-            Rectangle()
-              .fill(Theme.separator)
-              .padding(.leading, 76)
-              .padding(.trailing, 12)
-              .frame(height: 1)
-          }
-        }
-      }
-      .padding(8)
+      Spacer()
     }
   }
 

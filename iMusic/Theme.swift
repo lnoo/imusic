@@ -1,32 +1,82 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Spotify 深色设计系统
-// 深色主题：墨黑画布 / 分层卡片 / 播放绿强调
+// MARK: - 双外观设计系统（系统语义色 + 系统强调色 + 语义字体）
+// 底色/文字/状态色全部取系统语义色（windowBackground/label/controlBackground 等），
+// 强调色跟随系统 accent（controlAccentColor）：accent 作填充，accentText 为文字版
+// （浅色下与黑混合加深保对比），textOnAccent 按强调色亮度在黑/白间切换。
+// 悬停色由系统底色按外观混白/混黑派生。动态色按窗口有效外观自动解析，调用方无感。
 
 enum Theme {
-  // MARK: 颜色
-  static let bg = Color(hex: 0x111311)        // 内容区背景
-  static let sidebar = Color(hex: 0x090B0A)   // 侧栏背景
-  static let card = Color(hex: 0x181B19)      // 卡片 / 播放条
-  static let cardHover = Color(hex: 0x282C2A) // 卡片悬浮 / 描边
-  static let navHover = Color(hex: 0x202420)  // 导航行悬浮
-  static let accent = Color(hex: 0x1DB954)     // Spotify 绿（静止）
-  static let accentHover = Color(hex: 0x1ED760) // Spotify 绿（悬浮/播放态提亮）
-  static let text = Color(hex: 0xF4F7F5)       // 主文字
-  static let text2 = Color(hex: 0xB7BDB9)     // 次级文字
-  static let field = Color(hex: 0x232724)      // 搜索框底
-  static let danger = Color(hex: 0xE45B68)     // 危险操作（删除/错误）
-  static let warning = Color(hex: 0xF9A825)   // 警告/提示（版本过低、需更新）
+  // MARK: 颜色（系统语义色 + 系统强调色派生）
+  private static func isDarkAppearance(_ appearance: NSAppearance) -> Bool {
+    let names: [NSAppearance.Name] = [.darkAqua, .aqua]
+    return appearance.bestMatch(from: names) == NSAppearance.Name.darkAqua
+  }
 
-  static let rowHover = Color(hex: 0x252925)
-  static let separator = Color(hex: 0x343934)
-  static let scrollbar = NSColor(red: 0.95, green: 0.96, blue: 0.95, alpha: 0.28)
+  /// 在指定外观下把 AppKit 系统色解析为 sRGB 具体色（经 performAsCurrentDrawingAppearance
+  /// + CGColor 转换；AppKit 无 resolvedColor(with:)）
+  private static func resolvedSystem(_ color: NSColor, appearance: NSAppearance) -> NSColor {
+    var result = color
+    appearance.performAsCurrentDrawingAppearance {
+      if let rgb = color.cgColor.converted(to: CGColorSpaceCreateDeviceRGB(), intent: .defaultIntent, options: nil),
+         let c = NSColor(cgColor: rgb) {
+        result = c
+      }
+    }
+    return result
+  }
 
-  // MARK: 圆角
-  static let radiusCard: CGFloat = 8
-  static let radiusRow: CGFloat = 6
-  static let radiusCover: CGFloat = 6
+  /// 系统底色的悬停变体：暗外观与白混合、浅外观与黑混合（系统无现成 hover 语义色时派生）
+  private static func hoverVariant(_ base: NSColor) -> Color {
+    Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+      let r = Theme.resolvedSystem(base, appearance: appearance)
+      let dark = Theme.isDarkAppearance(appearance)
+      return (dark ? r.blended(withFraction: 0.06, of: .white) : r.blended(withFraction: 0.04, of: .black)) ?? r
+    }))
+  }
+
+  /// 系统强调色派生：以 controlAccentColor 为基底按外观变换（跟随系统设置实时变化）
+  private static func systemAccent(_ transform: @escaping (NSColor, Bool) -> NSColor) -> Color {
+    Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+      transform(Theme.resolvedAccent(appearance), Theme.isDarkAppearance(appearance))
+    }))
+  }
+
+  private static func resolvedAccent(_ appearance: NSAppearance) -> NSColor {
+    resolvedSystem(.controlAccentColor, appearance: appearance)
+  }
+
+  static let bg = Color(nsColor: .windowBackgroundColor)      // 内容区背景（系统）
+  static let sidebar = Color(nsColor: .windowBackgroundColor) // 侧栏背景（系统；侧栏玻璃由系统分栏提供）
+  static let card = Color(nsColor: .controlBackgroundColor)   // 卡片 / 播放条（系统控件底色）
+  static let cardHover = hoverVariant(.controlBackgroundColor) // 卡片悬浮 / 描边（系统底色悬停派生）
+  static let navHover = cardHover                              // 导航行悬浮（同卡片悬停）
+  static let accent = Color(nsColor: .controlAccentColor)      // 系统强调色（填充）
+  static let accentHover = systemAccent { base, dark in
+    (dark ? base.blended(withFraction: 0.12, of: .white) : base.blended(withFraction: 0.10, of: .black)) ?? base
+  }
+  static let accentText = systemAccent { base, dark in
+    dark ? base : (base.blended(withFraction: 0.28, of: .black) ?? base)
+  }
+  static let text = Color(nsColor: .labelColor)                // 主文字（系统）
+  static let text2 = Color(nsColor: .secondaryLabelColor)      // 次级文字（系统）
+  static let field = Color(nsColor: .textBackgroundColor)      // 文本域底（系统）
+  static let danger = Color(nsColor: .systemRed)               // 危险操作（删除/错误）
+  static let warning = Color(nsColor: .systemOrange)           // 警告/提示（版本过低、需更新）
+
+  static let rowHover = cardHover
+  static let separator = Color(nsColor: .separatorColor) // 系统分隔色（自动适配明暗/增强对比）
+  static let scrollbar: NSColor = NSColor(name: nil, dynamicProvider: { appearance in
+    Theme.isDarkAppearance(appearance)
+      ? NSColor(white: 1, alpha: 0.28)
+      : NSColor(white: 0, alpha: 0.18)
+  })
+
+  // MARK: 圆角（Apple 式大圆角：卡片 14 / 行 10 / 封面 10，嵌套时近似同心）
+  static let radiusCard: CGFloat = 14
+  static let radiusRow: CGFloat = 10
+  static let radiusCover: CGFloat = 10
 
   // MARK: 间距
   static let spaceXS: CGFloat = 8
@@ -34,28 +84,27 @@ enum Theme {
   static let spaceMD: CGFloat = 16
   static let spaceLG: CGFloat = 24
 
-  // MARK: 字阶（Apple 排印：字号越大字距越紧，正文保持近零字距）
-  // 跟踪值按字号分级；大标题负字距、正文近零，避免固定 tracking 在不同字号处失衡。
+  // MARK: 字阶（语义字体样式：跟随系统 Dynamic Type 与字重偏好，macOS 档位近似旧字号）
   static func caption(_ weight: Font.Weight = .medium) -> Font {
-    .system(size: 11, weight: weight)
+    .system(.subheadline, weight: weight)
   }
   static func body(_ weight: Font.Weight = .medium) -> Font {
-    .system(size: 13, weight: weight)
+    .system(.body, weight: weight)
   }
   static func bodySM(_ weight: Font.Weight = .regular) -> Font {
-    .system(size: 12, weight: weight)
+    .system(.callout, weight: weight)
   }
   static func title(_ weight: Font.Weight = .bold) -> Font {
-    .system(size: 16, weight: weight)
+    .system(.title3, weight: weight)
   }
   static func titleLG(_ weight: Font.Weight = .bold) -> Font {
-    .system(size: 24, weight: weight)
+    .system(.title, weight: weight)
   }
   static func display(_ weight: Font.Weight = .bold) -> Font {
-    .system(size: 32, weight: weight)
+    .system(.largeTitle, weight: weight)
   }
   static func monoCaption(_ weight: Font.Weight = .medium) -> Font {
-    .system(size: 10, weight: weight, design: .monospaced)
+    .system(.caption2, design: .monospaced, weight: weight)
   }
 
   /// 按字号分级的字距（Apple：大字号收紧、正文近零）
@@ -80,8 +129,13 @@ enum Theme {
   }
 
   // MARK: 语义状态
-  static let focusRing = Color(hex: 0x1DB954).opacity(0.9)
-  static let textOnAccent = Color.black
+  /// 强调色上的文字色：按系统强调色亮度在黑/白间切换（如黄强调色配黑字、蓝强调色配白字）
+  static let textOnAccent: Color = Color(nsColor: NSColor(name: nil, dynamicProvider: { appearance in
+    let c = Theme.resolvedAccent(appearance)
+    func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    let lum = 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent)
+    return lum > 0.25 ? NSColor.black : NSColor.white
+  }))
 }
 
 extension Color {

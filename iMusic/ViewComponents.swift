@@ -18,7 +18,7 @@ struct SourceUpdateBannerView: View {
     HStack(spacing: 12) {
       Image(systemName: "arrow.down.circle.fill")
         .font(.system(size: 16, weight: .medium))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
 
       Text(banner.message)
         .font(Theme.caption())
@@ -31,8 +31,8 @@ struct SourceUpdateBannerView: View {
           NSWorkspace.shared.open(url)
           onDismiss()
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Theme.accent)
+        .buttonStyle(.glassProminent)
+        .tint(Theme.accentText)
         .controlSize(.small)
       }
 
@@ -86,8 +86,8 @@ struct EmptyStateView: View {
       }
       if let action {
         Button("重试", action: action)
-          .buttonStyle(.borderedProminent)
-          .tint(Theme.accent)
+          .buttonStyle(.glassProminent)
+          .tint(Theme.accentText)
           .padding(.top, 6)
       }
     }
@@ -199,50 +199,6 @@ struct CoverThumb: View {
     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
       .fill(Theme.cardHover)
       .overlay(Image(systemName: "music.note").font(.system(size: size * 0.4)).foregroundStyle(Theme.text2))
-  }
-}
-
-struct SuggestionsDropdown: View {
-  var items: [String]
-  var action: (String) -> Void
-  @State private var hovered: String?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ForEach(items.prefix(8), id: \.self) { word in
-        Button {
-          action(word)
-        } label: {
-          HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-              .font(Theme.caption())
-              .foregroundStyle(Theme.text2)
-            Text(word)
-              .font(Theme.body())
-              .lineLimit(1)
-              .foregroundStyle(hovered == word ? Theme.text : Theme.text2)
-            Spacer()
-          }
-          .padding(.horizontal, 12)
-          .padding(.vertical, 7)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { h in hovered = h ? word : (hovered == word ? nil : hovered) }
-        .accessibilityLabel("搜索建议：\(word)")
-
-        if word != items.prefix(8).last {
-          Rectangle().fill(Theme.separator).frame(height: 1)
-            .padding(.leading, 32)
-        }
-      }
-    }
-    .padding(.vertical, 4)
-    .background(
-      RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        .fill(Theme.card)
-        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
-    )
   }
 }
 
