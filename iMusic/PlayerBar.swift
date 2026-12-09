@@ -16,7 +16,14 @@ struct PlayerBar: View {
   @State private var isHoveringVolume = false
   @State private var dismissVolumeTask: Task<Void, Never>?
   @State private var isHoverCover = false
-  @State private var isHoverPlay = false
+
+  /// 播放条本体高度与距窗底边距；详情区滚动内容底部让位（ContentView 的 contentMargins）以此计算
+  static let height: CGFloat = 70
+  static let bottomPadding: CGFloat = 12
+  /// 滚到底时末行与播放条顶边之间的呼吸间隙
+  static let clearanceGap: CGFloat = 12
+  /// 详情区滚动内容需要的底部总让位：条高 + 底边距 + 间隙
+  static var clearance: CGFloat { height + bottomPadding + clearanceGap }
 
   private var currentSong: MusicInfo? { player.current }
 
@@ -101,7 +108,9 @@ struct PlayerBar: View {
   }
 
   var body: some View {
-    HStack(spacing: 16) {
+    GeometryReader { geo in
+      let sideWidth = min(200, max(120, (geo.size.width - 48 - 32 - 192) / 2))
+    HStack(spacing: 10) {
       // 左：曲目信息
       HStack(spacing: 12) {
         Button {
@@ -114,7 +123,6 @@ struct PlayerBar: View {
             )
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.94))
-        .appFocusRing(cornerRadius: Theme.radiusCover)
         .help("打开正在播放")
         .accessibilityLabel("打开正在播放")
         .onHover { isHoverCover = $0 }
@@ -135,7 +143,7 @@ struct PlayerBar: View {
             .accessibilityLabel(secondaryLine.help)
         }
       }
-      .frame(width: 240, alignment: .leading)
+      .frame(width: sideWidth, alignment: .leading)
 
       Spacer(minLength: 8)
 
@@ -148,7 +156,7 @@ struct PlayerBar: View {
             Image(systemName: player.modeIcon)
               .font(Theme.body())
               .frame(width: 20, alignment: .center)
-              .foregroundStyle(player.modeIcon == "repeat.1" ? Theme.accent : Theme.text2)
+              .foregroundStyle(player.modeIcon == "repeat.1" ? Theme.accentText : Theme.text2)
           }
           .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
           .help("播放模式：\(player.mode.rawValue)")
@@ -173,16 +181,13 @@ struct PlayerBar: View {
               if case .failed = player.playbackState { return "arrow.clockwise" }
               return player.isPlaying ? "pause.fill" : "play.fill"
             }())
-              .font(Theme.body(.bold))
-              .foregroundStyle(Theme.textOnAccent)
+              .font(.system(size: 22, weight: .semibold))
+              .foregroundStyle(Theme.accentText)
               .frame(width: 32, height: 32)
-              .background(Circle().fill(currentSong == nil ? Theme.cardHover : .white))
-              .scaleEffect(isHoverPlay ? 1.06 : 1.0)
-              .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85), value: isHoverPlay)
           }
-          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.94))
+          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
           .disabled(!player.canTogglePlayback)
-          .onHover { isHoverPlay = $0 }
+          .opacity(player.canTogglePlayback ? 1 : 0.35)
           .help({
             if case .failed = player.playbackState { return "重试播放" }
             return player.isPlaying ? "暂停" : "播放"
@@ -232,7 +237,6 @@ struct PlayerBar: View {
             }
           )
             .controlSize(.mini)
-            .tint(Theme.accent)
             .disabled(!player.canSeek)
             .accessibilityLabel("播放进度")
             .accessibilityValue("\(formatTime(displayedCurrentTime))，总时长 \(formatTime(player.duration))")
@@ -254,7 +258,7 @@ struct PlayerBar: View {
         Button(action: toggleLike) {
           Image(systemName: isLiked ? "heart.fill" : "heart")
             .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(isLiked ? Theme.accent : Theme.text2)
+            .foregroundStyle(isLiked ? Theme.accentText : Theme.text2)
             .symbolEffect(.bounce, value: isLiked)
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
@@ -293,7 +297,7 @@ struct PlayerBar: View {
             Image(systemName: player.volume == 0 ? "speaker.slash.fill" : player.volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
               .font(Theme.body())
               .frame(width: 20, alignment: .center)
-              .foregroundStyle(showVolume ? .white : Theme.text2)
+              .foregroundStyle(showVolume ? Theme.accentText : Theme.text2)
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
         .help("音量")
@@ -316,18 +320,10 @@ struct PlayerBar: View {
               in: 0...1
             )
             .controlSize(.mini)
-            .tint(.white)
             .frame(width: 90)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(
-              SurfaceMaterial.floatingPanel
-                .overlay(
-                  Capsule()
-                    .stroke(Theme.separator, lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-            )
+            .background(SurfaceMaterial.floatingPanel)
             .fixedSize()
             .offset(x: -30, y: 0)
             .onHover { hovering in
@@ -344,21 +340,15 @@ struct PlayerBar: View {
         }
         .zIndex(2)
       }
-      .frame(alignment: .trailing)
+      .frame(width: sideWidth, alignment: .trailing)
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 12)
-    .frame(height: 84)
+    .padding(.horizontal, 24)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .frame(height: Self.height)
     .frame(maxWidth: .infinity)
-    .background(
-      Rectangle()
-        .fill(Theme.card)
-        .overlay(alignment: .top) {
-          Rectangle()
-            .fill(Theme.separator)
-            .frame(height: 1)
-        }
-    )
+    .contentShape(RoundedRectangle(cornerRadius: 70, style: .continuous))
+    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 70, style: .continuous))
     .zIndex(1)
     .onChange(of: player.current?.id) { _, _ in
       resetSlider()

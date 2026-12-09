@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-// MARK: - 源管理页（Spotify 深色卡片式，与主界面统一）
+// MARK: - 源管理页（Spotify 双外观卡片式，与主界面统一）
 // 导入矩阵：JS 脚本 / JSON 清单 × 在线 URL / 本地文件
 // JSON 清单只提供 { id, name, url }，按条目下载 JS 后复用 UserApiStore 的原有管线。
 
@@ -75,21 +75,21 @@ struct SourceSettingsView: View {
   }
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: Theme.spaceMD) {
+    Form {
+      Section {
         header
-        currentSourceCard
-        importCard
-        installedCard
-        builtinCard
-        gdSignCard
       }
-      .padding(Theme.spaceLG)
-      .spotifyScrollbar()
+      appearanceCard
+      currentSourceCard
+      importCard
+      installedCard
+      builtinCard
+      gdSignCard
     }
+    .formStyle(.grouped)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Theme.bg)
-    .preferredColorScheme(.dark)
+    // 背景交还系统层：Settings 场景用系统窗口背景、页内嵌入时透出详情区底色
+    .preferredColorScheme(state.appearanceMode.colorScheme)
     .fileImporter(isPresented: $showJSImporter, allowedContentTypes: [.javaScript, .plainText]) { result in
       handleJSFile(result)
     }
@@ -102,12 +102,32 @@ struct SourceSettingsView: View {
 
   private var header: some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text("音源设置")
+      Text("设置")
         .font(Theme.display())
         .foregroundStyle(Theme.text)
       Text("导入 JS 脚本或 JSON 清单，支持在线地址与本地文件；最多启用 3 个源，按列表顺序决定优先级（靠前者优先）。")
         .font(Theme.bodySM())
         .foregroundStyle(Theme.text2)
+    }
+  }
+
+  private var appearanceCard: some View {
+    settingsCard(title: "外观") {
+      VStack(alignment: .leading, spacing: Theme.spaceXS) {
+        Text("默认跟随系统外观；浅色/深色为固定外观，主窗口、菜单栏与设置窗口同步生效。")
+          .font(Theme.caption())
+          .foregroundStyle(Theme.text2)
+        Picker("", selection: Binding(
+          get: { state.appearanceMode },
+          set: { state.appearanceMode = $0 }
+        )) {
+          ForEach(AppearanceMode.allCases, id: \.self) { mode in
+            Text(mode.label).tag(mode)
+          }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+      }
     }
   }
 
@@ -124,7 +144,7 @@ struct SourceSettingsView: View {
           HStack(spacing: 8) {
             Button { toggleEnabled(info.id) } label: {
               Image(systemName: enabled ? "checkmark.square.fill" : "square")
-                .foregroundStyle(enabled ? Theme.accent : Theme.text2)
+                .foregroundStyle(enabled ? Theme.accentText : Theme.text2)
             }
             .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
             .help(enabled ? "停用此源" : "启用此源（最多 3 个）")
@@ -205,7 +225,7 @@ struct SourceSettingsView: View {
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption(.semibold))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
         .disabled(api.list.isEmpty)
         .help("把每个已导入脚本导出为 <名称>.js")
       }
@@ -283,7 +303,7 @@ struct SourceSettingsView: View {
         Text("JSON 清单").tag(ImportMode.json)
       }
       .pickerStyle(.segmented)
-      .tint(Theme.accent)
+      .tint(Theme.accentText)
       .onChange(of: importMode) { _, _ in clearNotice() }
 
       Text(importMode == .js
@@ -299,15 +319,7 @@ struct SourceSettingsView: View {
           .foregroundStyle(Theme.text2)
         HStack(spacing: 8) {
           TextField(importMode == .js ? "https://…/source.js" : "https://…/sources.json", text: $urlInput)
-            .textFieldStyle(.plain)
-            .font(Theme.body())
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-              RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous)
-                .fill(Theme.field)
-            )
+            .suppressFocusRing()
             .onSubmit { Task { await submitOnline() } }
 
           Button {
@@ -318,12 +330,9 @@ struct SourceSettingsView: View {
               Text(buttonTitle)
                 .font(Theme.body(.semibold))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
           }
-          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
-          .foregroundStyle(.black)
-          .background(Capsule().fill(canSubmit ? Theme.accent : Theme.cardHover))
+          .buttonStyle(.glassProminent)
+          .tint(Theme.accent)
           .disabled(!canSubmit)
         }
       }
@@ -340,9 +349,9 @@ struct SourceSettingsView: View {
           Label(importMode == .js ? "选择 .js 文件" : "选择 .json 清单",
                 systemImage: "folder")
         }
-        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
+        .buttonStyle(.glass)
+        .tint(Theme.accentText)
         .font(Theme.caption(.semibold))
-        .foregroundStyle(Theme.accent)
         .disabled(busy)
       }
       .padding(.top, 2)
@@ -373,12 +382,7 @@ struct SourceSettingsView: View {
       }
 
       TextField("筛选名称或 id", text: $entryFilter)
-        .textFieldStyle(.plain)
-        .font(Theme.bodySM())
-        .foregroundStyle(Theme.text)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: Theme.radiusRow).fill(Theme.card))
+        .suppressFocusRing()
 
       if filteredEntries.isEmpty {
         Text("没有匹配的音源")
@@ -401,7 +405,7 @@ struct SourceSettingsView: View {
             .font(Theme.caption(.semibold))
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
         .disabled(busy || importedEntryIDs.count >= manifest.count || remainingSlots == 0)
 
         Spacer()
@@ -447,14 +451,14 @@ struct SourceSettingsView: View {
       } else if importedEntryIDs.contains(entry.id) {
         Label("已导入", systemImage: "checkmark.circle.fill")
           .font(Theme.caption())
-          .foregroundStyle(Theme.accent)
+          .foregroundStyle(Theme.accentText)
       } else {
         Button("导入") {
           Task { await importEntry(entry) }
         }
         .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
         .font(Theme.caption(.semibold))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
         .disabled(busy)
       }
     }
@@ -492,7 +496,7 @@ struct SourceSettingsView: View {
               Button(api.isEnabled(id: info.id) ? "停用" : "启用") { toggleEnabled(info.id) }
                 .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
                 .font(Theme.caption(.semibold))
-                .foregroundStyle(api.isEnabled(id: info.id) ? Theme.accent : Theme.text)
+                .foregroundStyle(api.isEnabled(id: info.id) ? Theme.accentText : Theme.text)
               Button("删除") { api.remove(ids: [info.id]); Task { await state.reloadSource() } }
                 .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.98))
                 .font(Theme.caption(.semibold))
@@ -545,22 +549,12 @@ struct SourceSettingsView: View {
 
         fieldLabel("服务地址")
         TextField("https://sign.example.com", text: $signServerUrl)
-          .textFieldStyle(.plain)
-          .font(Theme.body())
-          .foregroundStyle(Theme.text)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 7)
-          .background(RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous).fill(Theme.field))
+          .suppressFocusRing()
           .onChange(of: signServerUrl) { _, new in ALGdSign.signServerUrl = new }
 
         fieldLabel("签名密钥")
         SecureField("Bearer Token", text: $signKey)
-          .textFieldStyle(.plain)
-          .font(Theme.body())
-          .foregroundStyle(Theme.text)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 7)
-          .background(RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous).fill(Theme.field))
+          .suppressFocusRing()
           .onChange(of: signKey) { _, new in ALGdSign.signKey = new }
 
         HStack {
@@ -570,7 +564,6 @@ struct SourceSettingsView: View {
           Spacer()
           Toggle("", isOn: $useOrgSource)
             .labelsHidden()
-            .tint(Theme.accent)
             .onChange(of: useOrgSource) { _, new in ALGdSign.useOrgSource = new }
         }
 
@@ -581,14 +574,13 @@ struct SourceSettingsView: View {
           Spacer()
           Toggle("", isOn: $preloadQualityOnSearch)
             .labelsHidden()
-            .tint(Theme.accent)
             .onChange(of: preloadQualityOnSearch) { _, new in ALGdSign.preloadQualityOnSearch = new }
         }
 
         Label(ALGdSign.hasConfig ? "签名服务已配置" : "尚未配置签名服务，org 音源将不可用",
               systemImage: ALGdSign.hasConfig ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
           .font(Theme.caption())
-          .foregroundStyle(ALGdSign.hasConfig ? Theme.accent : Theme.warning)
+          .foregroundStyle(ALGdSign.hasConfig ? Theme.accentText : Theme.warning)
       }
     }
   }
@@ -728,25 +720,17 @@ struct SourceSettingsView: View {
 
   // MARK: - 通用组件
 
+  /// 系统 Form 分组（.grouped）：系统行背景/分隔/标题样式替代自绘卡片
   private func settingsCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: Theme.spaceSM) {
-      Text(title)
-        .font(Theme.title())
-        .foregroundStyle(Theme.text)
+    Section(title) {
       content()
     }
-    .padding(Theme.spaceMD)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(
-      RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous)
-        .fill(Theme.card)
-    )
   }
 
   private func notice(_ text: String, kind: NoticeKind) -> some View {
     Label(text, systemImage: kind == .error ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
       .font(Theme.caption())
-      .foregroundStyle(kind == .error ? Theme.danger : Theme.accent)
+      .foregroundStyle(kind == .error ? Theme.danger : Theme.accentText)
       .padding(Theme.spaceSM)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(

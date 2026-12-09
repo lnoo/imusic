@@ -42,7 +42,8 @@ final class PlayerStore {
   }
 
   var canTogglePlayback: Bool {
-    current != nil && (playbackState == .ready || isFailed)
+    // .idle + current 非 nil 为 stage 预装态（已装载未解析），同样可播（首次播走解析）
+    current != nil && (playbackState == .ready || isFailed || playbackState == .idle)
   }
   
   private var isFailed: Bool {
@@ -332,7 +333,6 @@ final class PlayerStore {
     resolvedUrl = nil
     pausedByRouteChangeDeviceUID = nil
     status = message
-    AudioPulse.shared.detach()
   }
 
   /// 播完按模式切歌（对标 core/music 队列逻辑）
@@ -342,12 +342,10 @@ final class PlayerStore {
       player.seek(to: .zero)
       player.playImmediately(atRate: 1)
       isPlaying = true
-      AudioPulse.shared.setPlaying(true)
       status = "正在播放 \(current?.name ?? "")"
     case .shuffle:
       guard !queue.isEmpty else {
         isPlaying = false
-        AudioPulse.shared.detach()
         status = "播放结束"
         return
       }
@@ -358,13 +356,11 @@ final class PlayerStore {
         play(queue[index + 1])
       } else {
         isPlaying = false
-        AudioPulse.shared.detach()
         status = "播放结束"
       }
     case .loopAll:
       guard !queue.isEmpty else {
         isPlaying = false
-        AudioPulse.shared.detach()
         status = "播放结束"
         return
       }
@@ -402,7 +398,6 @@ final class PlayerStore {
     if playerFailed || player.status == .failed { replacePlayer() }
     player.pause()
     installCurrentItem(nil)
-    AudioPulse.shared.detach()
     current = song
     playbackState = .loading
     isPlaying = false
@@ -411,6 +406,24 @@ final class PlayerStore {
     resetPlaybackPosition()
     LibraryStore.shared.pushHistory(song)
     Task { await resolveAndPlay(song, token: token) }
+  }
+
+  /// 预装队列到待播状态（不解析直链、不播放、不写历史）：current 指向首曲、进度归零，
+  /// playbackState=.idle 表示「已装载未解析」；首次 toggle/togglePlay 走 play(current) 解析链路。
+  func stage(_ song: MusicInfo, in list: [MusicInfo], context: String?) {
+    queue = list
+    queueContext = context
+    playToken &+= 1 // 作废在途解析
+    pausedByRouteChangeDeviceUID = nil
+    player.pause()
+    installCurrentItem(nil)
+    current = song
+    playbackState = .idle
+    isPlaying = false
+    resolvedUrl = nil
+    lyric = nil
+    resetPlaybackPosition()
+    status = "就绪"
   }
 
   /// 默认输出设备断连/切走 → 暂停；之后默认输出切回暂停前设备（如重新戴上耳机）→ 自动续播。
@@ -428,7 +441,6 @@ final class PlayerStore {
       rewindIfNeeded()
       player.playImmediately(atRate: 1)
       isPlaying = true
-      AudioPulse.shared.setPlaying(true)
       status = "输出设备已恢复，继续播放"
       return
     }
@@ -439,7 +451,6 @@ final class PlayerStore {
     let deviceRemoved = !OutputRouteMonitor.deviceStillConnected(previousID)
     player.pause()
     isPlaying = false
-    AudioPulse.shared.setPlaying(false)
     status = deviceRemoved ? "输出设备已断开，已暂停（重新连接后自动续播）" : "输出设备已切换，已暂停（切回后自动续播）"
   }
 
@@ -449,17 +460,17 @@ final class PlayerStore {
       guard canTogglePlayback else { return }
       if case .failed = playbackState, let current {
         play(current)
+      } else if playbackState == .idle, let current {
+        play(current) // 预装未解析：首次播放走解析链路
       } else if !isPlaying {
         rewindIfNeeded()
         player.playImmediately(atRate: 1)
         isPlaying = true
-        AudioPulse.shared.setPlaying(true)
         status = "正在播放 \(current?.name ?? "")"
       }
     } else if isPlaying {
       player.pause()
       isPlaying = false
-      AudioPulse.shared.setPlaying(false)
       status = "已暂停"
     }
   }
@@ -469,7 +480,6 @@ final class PlayerStore {
     if isPlaying {
       player.pause()
       isPlaying = false
-      AudioPulse.shared.setPlaying(false)
       status = "已暂停"
       return
     }
@@ -478,10 +488,13 @@ final class PlayerStore {
       play(current)
       return
     }
+    if playbackState == .idle, let current {
+      play(current) // 预装未解析：首次播放走解析链路
+      return
+    }
     rewindIfNeeded()
     player.playImmediately(atRate: 1)
     isPlaying = true
-    AudioPulse.shared.setPlaying(true)
     status = "正在播放 \(current?.name ?? "")"
   }
 
@@ -526,7 +539,6 @@ final class PlayerStore {
     progress = 0
     currentTime = 0
     isPlaying = true
-    AudioPulse.shared.setPlaying(true)
     status = "正在播放 \(current.name)"
   }
 
@@ -551,7 +563,6 @@ final class PlayerStore {
   func setVolume(_ value: Double) {
     volume = max(0, min(1, value))
     player.volume = Float(volume)
-    AudioPulse.shared.setGate(volume)
   }
 
   // MARK: resolve
@@ -610,9 +621,6 @@ final class PlayerStore {
       let item = AVPlayerItem(url: url)
       installCurrentItem(item)
       // 随心听律动：旁路二次解码接上真实流地址（失败自动落模拟律动，不影响播放）
-      AudioPulse.shared.attach(urlString: s)
-      AudioPulse.shared.setPlaying(true)
-      AudioPulse.shared.setGate(volume)
       player.playImmediately(atRate: 1)
       isPlaying = true
       status = "正在准备 \(played.name)"

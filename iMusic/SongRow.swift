@@ -9,6 +9,8 @@ struct SongRow: View {
   var queue: [MusicInfo]
   var playlistId: String? = nil
   var showIndex: Int? = nil
+  /// 在系统 List 内时不自绘悬停底色（选中高亮由 List 提供）
+  var inSystemList: Bool = false
   @State private var isHovered = false
 
   private var isCurrentPlaying: Bool {
@@ -29,13 +31,13 @@ struct SongRow: View {
             } label: {
               Image(systemName: isCurrentPlaying ? "speaker.wave.2.fill" : "play.fill")
                 .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Theme.accentText)
             }
             .buttonStyle(.plain)
           } else {
             Text(String(format: "%02d", idx))
               .font(.system(size: 12, weight: .medium, design: .monospaced))
-              .foregroundStyle(isCurrent ? Theme.accent : Theme.text2)
+              .foregroundStyle(isCurrent ? Theme.accentText : Theme.text2)
           }
         }
         .frame(width: 24)
@@ -44,7 +46,7 @@ struct SongRow: View {
           if isCurrentPlaying {
             Image(systemName: "speaker.wave.2.fill")
               .font(.system(size: 11, weight: .bold))
-              .foregroundStyle(Theme.accent)
+              .foregroundStyle(Theme.accentText)
           } else {
             CoverThumb(url: song.picUrl, size: 40, cornerRadius: Theme.radiusCover)
               .accessibilityHidden(true)
@@ -62,7 +64,7 @@ struct SongRow: View {
         Text(song.name)
           .font(Theme.body())
           .lineLimit(1)
-          .foregroundStyle(isCurrent ? Theme.accent : Theme.text)
+          .foregroundStyle(isCurrent ? Theme.accentText : Theme.text)
 
         // 显示专辑列时副行只留歌手，避免专辑名重复两次
         Text(showIndex != nil && !song.albumName.isEmpty ? song.singer : "\(song.singer) · \(song.albumName)")
@@ -98,12 +100,11 @@ struct SongRow: View {
       } label: {
         Image(systemName: isLiked ? "heart.fill" : "heart")
           .font(Theme.body())
-          .foregroundStyle(isLiked ? Theme.accent : (isHovered ? .white : Theme.text2))
+          .foregroundStyle(isLiked ? Theme.accentText : (isHovered ? Theme.text : Theme.text2))
           .frame(width: 26, height: 26)
           .contentShape(Rectangle())
       }
       .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.9))
-      .appFocusRing(cornerRadius: Theme.radiusRow)
       .opacity(isHovered || isLiked ? 1 : 0.55)
       .frame(width: 24)
       .help(isLiked ? "从我喜欢中移除" : "加入我喜欢")
@@ -114,10 +115,9 @@ struct SongRow: View {
       } label: {
         Image(systemName: isCurrentPlaying ? "pause.circle.fill" : "play.circle.fill")
           .font(.system(size: 22))
-          .foregroundStyle(isCurrentPlaying ? Theme.accent : (isHovered ? .white : Theme.text2))
+          .foregroundStyle(isCurrentPlaying ? Theme.accentText : (isHovered ? Theme.text : Theme.text2))
       }
       .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
-      .appFocusRing(cornerRadius: Theme.radiusRow)
       .help(isCurrentPlaying ? "暂停" : "播放")
       .accessibilityLabel(isCurrentPlaying ? "暂停" : "播放")
 
@@ -139,11 +139,10 @@ struct SongRow: View {
         Image(systemName: "ellipsis")
           .frame(width: 24, height: 24)
           .contentShape(Rectangle())
-          .foregroundStyle(isHovered ? .white : Theme.text2)
+          .foregroundStyle(isHovered ? Theme.text : Theme.text2)
       }
       .buttonStyle(.borderless)
       .opacity(isHovered ? 1 : 0.6)
-      .appFocusRing(cornerRadius: Theme.radiusRow)
       .help("更多操作")
       .accessibilityLabel("更多操作：\(song.name)")
     }
@@ -152,7 +151,7 @@ struct SongRow: View {
     .contentShape(Rectangle())
     .background(
       RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous)
-        .fill(isHovered ? Theme.rowHover : Color.clear)
+        .fill(!inSystemList && isHovered ? Theme.rowHover : Color.clear)
     )
     .onTapGesture {
       player.play(song, in: queue)

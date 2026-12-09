@@ -92,6 +92,7 @@ struct MenuBarLabel: View {
 }
 
 struct MenuBarView: View {
+  @Environment(AppState.self) private var state
   @Environment(PlayerStore.self) private var player
   @Environment(\.openWindow) private var openWindow
   @Environment(\.dismiss) private var dismiss
@@ -171,10 +172,10 @@ struct MenuBarView: View {
     }
     .padding(14)
     .frame(width: 300)
-    .background(Theme.bg)
+    // 背景交还系统 popover 玻璃层（不再自绘实色）
     .foregroundStyle(Theme.text)
-    .preferredColorScheme(.dark)
-    .tint(Theme.accent)
+    .preferredColorScheme(state.appearanceMode.colorScheme)
+    .tint(Theme.accentText)
     .onChange(of: player.current?.id) { _, _ in
       resetSlider()
     }
@@ -264,7 +265,7 @@ struct MenuBarView: View {
           .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: playbackSymbolName)
           .frame(width: 36, height: 26)
       }
-      .buttonStyle(.borderedProminent)
+      .buttonStyle(.glassProminent)
       .controlSize(.small)
       .disabled(!player.canTogglePlayback)
       .help(playbackHelp)

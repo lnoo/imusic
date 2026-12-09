@@ -56,7 +56,7 @@ enum ALGdSign {
   static func requireConfig() throws {
     guard hasConfig else {
       throw ALSourceError.invalidResponse(
-        "签名服务器未配置或请求失败：请先在「音源设置 → GD音乐台签名服务」填写服务地址与密钥"
+        "签名服务器未配置或请求失败：请先在「设置 → GD音乐台签名服务」填写服务地址与密钥"
       )
     }
   }

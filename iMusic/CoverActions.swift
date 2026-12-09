@@ -157,7 +157,7 @@ struct CoverActionsOverlay: View {
       } else if isMarked, let mark {
         Image(systemName: mark.ok ? "checkmark" : "xmark")
           .font(Theme.bodySM(.bold))
-          .foregroundStyle(mark.ok ? Theme.accent : Theme.danger)
+          .foregroundStyle(mark.ok ? Theme.accentText : Theme.danger)
       } else {
         Image(systemName: action == .copy ? "doc.on.doc.fill" : "arrow.down.to.line")
           .font(Theme.bodySM(.semibold))

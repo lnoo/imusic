@@ -106,7 +106,7 @@ struct CoverBig: View {
     }
     .frame(width: 260, height: 260)
     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+    .shadow(color: .black.opacity(0.38), radius: 18, y: 14)
     // 封面动作浮层：hover 显形「复制 / 下载」（有封面才挂）
     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     .overlay(alignment: .topTrailing) {
@@ -259,7 +259,7 @@ struct LyricView: View {
             .font(Theme.caption(.semibold))
         }
       }
-      .foregroundStyle(player.showTranslation ? Theme.accent : Theme.text2.opacity(0.45))
+      .foregroundStyle(player.showTranslation ? Theme.accentText : Theme.text2.opacity(0.45))
       .frame(width: 24, height: 24)
       .background(Circle().fill(Theme.card.opacity(0.9)))
     }
@@ -280,7 +280,7 @@ struct LyricView: View {
             let sung = player.currentTime >= wordTime
             Text(word.text)
               .font(.system(size: 24, weight: .bold))
-              .foregroundStyle(sung ? Color.white : Color.white.opacity(0.42))
+              .foregroundStyle(sung ? Theme.text : Theme.text.opacity(0.42))
               .onTapGesture {
                 player.seek(wordTime / max(player.duration, 1.0))
               }
@@ -289,7 +289,7 @@ struct LyricView: View {
         if let trans = line.translation, !trans.isEmpty {
           Text(trans)
             .font(Theme.body(.semibold))
-            .foregroundStyle(Color.white.opacity(0.7))
+            .foregroundStyle(Theme.text.opacity(0.7))
         }
       }
       .scaleEffect(1.03, anchor: .leading)
@@ -299,11 +299,11 @@ struct LyricView: View {
       VStack(alignment: .leading, spacing: 4) {
         Text(line.text)
           .font(isCurrent ? .system(size: 24, weight: .bold) : .system(size: 16, weight: .medium))
-          .foregroundStyle(isCurrent ? Color.white : Theme.text2.opacity(0.55))
+          .foregroundStyle(isCurrent ? Theme.text : Theme.text2.opacity(0.55))
         if let trans = line.translation, !trans.isEmpty {
           Text(trans)
             .font(isCurrent ? .system(size: 14, weight: .semibold) : .system(size: 13, weight: .medium))
-            .foregroundStyle(isCurrent ? Color.white.opacity(0.7) : Theme.text2.opacity(0.38))
+            .foregroundStyle(isCurrent ? Theme.text.opacity(0.7) : Theme.text2.opacity(0.38))
         }
       }
       .scaleEffect(isCurrent ? 1.03 : 1.0, anchor: .leading)
