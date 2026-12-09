@@ -108,11 +108,18 @@ struct MusicQualityType: Codable, Hashable, Sendable {
 }
 
 struct MusicInfo: Identifiable, Hashable, Codable, Sendable {
-  /// 10 个 gd-* 源走 GD v1 身份（identity.ts buildMusicId），其余源保持旧格式
+  /// 10 个 gd-* 源走 GD v1 身份（identity.ts buildMusicId），其余源保持旧格式。
+  /// kg 追加 FileHash：对齐 online-metadata kg/musicSearch.ts:53 的 `kg_${Audioid}_${FileHash}`。
+  /// song_search_v2 允许同一 Audioid 携带不同 FileHash 出现多行（Grp 子项 / 同曲多专辑版本，
+  /// 扩展按 Audioid+FileHash 去重并全部保留），id 只含 Audioid 时这些行会共享同一身份，
+  /// 令 ForEach/LazyVStack 身份冲突 → 搜索结果行错位、缺失、出现空白档。
   var id: String {
     let raw = source.rawValue
     if ALGdResourceIds.toGdSource(raw) != nil {
       return ALGdResourceIds.buildHostId(source: ALGdResourceIds.toGdSource(raw) ?? raw, rawId: songmid)
+    }
+    if raw == MusicSource.kg.rawValue, let hash = extra?["hash"], !hash.isEmpty {
+      return "\(raw)_\(songmid)_\(hash)"
     }
     return "\(raw)_\(songmid)"
   }
