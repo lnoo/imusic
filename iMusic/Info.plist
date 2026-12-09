@@ -25,6 +25,8 @@
 	<string>读取/保存音乐文件到 ~/Music/iMusic</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>访问网络音乐源</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接局域网设备与服务（如 OpenAPI 服务）</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>访问移动存储上的音乐文件</string>
 </dict>

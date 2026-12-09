@@ -501,7 +501,7 @@ enum AnyListenTx {
 
   // MARK: 播放直链兜底（GD音乐台；主路径自定义源）
 
-  static func musicUrl(_ music: MusicInfo, chain: [Int]) async -> ALMusicUrlInfo? {
-    await AnyListenGD.url(source: .tx, musicId: music.songmid, chain: chain)
+  static func musicUrl(_ music: MusicInfo, br: Int) async -> ALMusicUrlInfo? {
+    await AnyListenGD.url(source: .tx, musicId: music.songmid, br: br)
   }
 }

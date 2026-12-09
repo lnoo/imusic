@@ -81,8 +81,10 @@ enum ALGdSign {
   ///   - types: 业务操作名（对应签名服务器 `op`，如 search / url / lyric / pic）。
   ///   - source: GD 音源名（如 tencent / gd-apple）。
   ///   - extra: 其余业务参数；`pages` 按 gdstudio 约定映射为签名服务器的 `page`。
+  ///   - timeout: 上游直发请求超时（默认 15s）；播放取链传入 8s 单次尝试上限时，
+  ///     取签名超时收敛为 min(8, timeout)，与 gdstudio musicUrl 的 AbortController 语义对齐。
   /// - Returns: 上游 JSON（由调用方按各动作自行解析）。
-  static func call(types: String, source: String, extra: [String: String] = [:]) async throws -> Any {
+  static func call(types: String, source: String, extra: [String: String] = [:], timeout: TimeInterval = 15) async throws -> Any {
     try requireConfig()
 
     let base = signServerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,7 +105,7 @@ enum ALGdSign {
       "Authorization": "Bearer \(signKey.trimmingCharacters(in: .whitespacesAndNewlines))",
     ]
     let signData = try await requestRaw(signURL, method: "GET", headers: signHeaders,
-                                        body: nil, timeout: 8)
+                                        body: nil, timeout: min(8, timeout))
     let signJSON = try JSONSerialization.jsonObject(with: signData)
     guard let root = ALHttp.dict(signJSON),
           (root["ok"] as? NSNumber)?.boolValue == true,
@@ -112,6 +114,8 @@ enum ALGdSign {
           let reqURL = URL(string: reqURLString) else {
       throw ALSourceError.invalidResponse("签名服务器未配置或请求失败")
     }
+    // 对齐 gdstudio 取链在直发前的 signal.aborted 检查：尝试已被取消/超时则放弃发出（签名秒级过期、白发浪费配额）。
+    if Task.isCancelled { throw CancellationError() }
 
     // 成品请求的 method/headers/body 原样透传；签名秒级过期，不做任何缓存或延迟。
     var headers: [String: String] = [:]
@@ -126,7 +130,7 @@ enum ALGdSign {
     let method = (req["method"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "POST"
 
     let upstream = try await requestRaw(
-      reqURL, method: method, headers: headers, body: body, timeout: 15
+      reqURL, method: method, headers: headers, body: body, timeout: timeout
     )
     return try JSONSerialization.jsonObject(with: upstream)
   }

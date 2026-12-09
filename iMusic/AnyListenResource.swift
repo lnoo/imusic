@@ -175,12 +175,10 @@ enum ALQualityBridge {
     return qs
   }
 
-  /// 播放降级链（gdstudio musicUrl：从用户偏好档及以下逐档尝试）
-  static func degradeChain(from quality: MusicQuality?) -> [Int] {
-    let all = [999, 740, 320, 192, 128]
-    guard let q = quality else { return all }
-    let preferred = toBr(q)
-    return all.filter { $0 <= preferred }
+  /// 固定取链档位（gdstudio musicUrl，extensions/gdstudio 3eb5ba4 起）：用户偏好音质对应 br，
+  /// 未指定音质时用 999 最高档；不再逐档降级，取链失败由同档重试/上层换源处理。
+  static func fixedBr(from quality: MusicQuality?) -> Int {
+    quality.map(toBr) ?? 999
   }
 }
 
@@ -526,17 +524,17 @@ enum AnyListenResource {
     }
   }
 
-  /// 播放直链兜底（musicUrl：与 GD音乐台同源的 types=url + br 降级链）。
+  /// 播放直链兜底（musicUrl：与 GD音乐台同源的 types=url 固定 br 取链）。
   /// 主路径仍是自定义源脚本（PlayerStore 优先级不变）；本兜底仅在无自定义源/脚本失败时兜住。
   static func musicUrl(source: MusicSource, music: MusicInfo, quality: MusicQuality?) async -> ALMusicUrlInfo? {
-    let chain = ALQualityBridge.degradeChain(from: quality)
+    let br = ALQualityBridge.fixedBr(from: quality)
     switch source {
-    case .kw: return await AnyListenKw.musicUrl(music, chain: chain)
-    case .wy: return await AnyListenWy.musicUrl(music, chain: chain)
-    case .tx: return await AnyListenTx.musicUrl(music, chain: chain)
+    case .kw: return await AnyListenKw.musicUrl(music)
+    case .wy: return await AnyListenWy.musicUrl(music, br: br)
+    case .tx: return await AnyListenTx.musicUrl(music, br: br)
     case .gdNetease, .gdKuwo, .gdTencent, .gdJoox, .gdTidal, .gdQobuz,
          .gdBilibili, .gdApple, .gdYtmusic, .gdSpotify:
-      return await AnyListenGD.url(source: source, musicId: music.songmid, chain: chain)
+      return await AnyListenGD.url(source: source, musicId: music.songmid, br: br)
     case .kg, .mg, .local: return nil // kg/mg 直链依赖自定义源（对标 any-listen 由 LX 源脚本提供）
     }
   }
@@ -659,7 +657,7 @@ enum ALHttp {
 // MARK: - GD音乐台兜底（与 any-listen 官方 GD音乐台扩展同源的直链/歌词兜底通道）
 //
 // any-listen 生态里 kw/wy/tx 的「可播直链 + 部分歌词」由 GD音乐台扩展提供
-// （music-api.gdstudio.xyz，请求头/降级链/错误语义复刻其 src/index.ts）。
+// （music-api.gdstudio.xyz，请求头/固定 br 取链重试/错误语义复刻其 src/index.ts）。
 // 本层仅在「无自定义源或自定义源失败」时按同款逻辑兜底；kg/mg GD 不提供，
 // 仍走自定义源（即 any-listen 的 lx-api-source-loader 同样定位）。
 
@@ -674,15 +672,16 @@ enum AnyListenGD {
   }
 
   /// 统一请求入口：组织源经签名服务器（对齐 gdstudio apiCallOrg），其余走主 API
+  /// timeout：取链尝试时为 8s 单次尝试上限（对齐 gdstudio musicUrl 的 AbortController 计时），其余动作默认 15s。
   private static func request(types: String, source: String,
-                              params: [String: String] = [:]) async throws -> Any? {
+                              params: [String: String] = [:], timeout: TimeInterval = 15) async throws -> Any? {
     if ALGdSign.isOrgSource(source) {
-      return try await ALGdSign.call(types: types, source: source, extra: params)
+      return try await ALGdSign.call(types: types, source: source, extra: params, timeout: timeout)
     }
     let q = params.map { k, v in
       "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? v)"
     }.joined(separator: "&")
-    return try await ALHttp.getJSON("\(api)?types=\(types)&source=\(source)&\(q)", headers: headers())
+    return try await ALHttp.getJSON("\(api)?types=\(types)&source=\(source)&\(q)", headers: headers(), timeout: timeout)
   }
 
   private static func sourceName(_ source: MusicSource) -> String? {
@@ -701,15 +700,30 @@ enum AnyListenGD {
     }
   }
 
-  /// types=url：按 gdstudio musicUrl 的 br 降级链逐档尝试（999→740→320→128）
-  static func url(source: MusicSource, musicId: String, chain: [Int]) async -> ALMusicUrlInfo? {
+  /// types=url：对齐 gdstudio musicUrl 现行语义（extensions/gdstudio 3eb5ba4）——固定 br 同档重试，
+  /// 共 3 次、每次 8s 超时（组织源的取签名/直发亦受单次尝试约束）、间隔 2s；不再逐档降级。
+  /// 全部失败返回 nil 由上层换源/报错，与上游「抛错不写占位 URL」等价（占位 URL 会污染宿主缓存）；尝试期间不弹错误提示。
+  static func url(source: MusicSource, musicId: String, br: Int) async -> ALMusicUrlInfo? {
     guard let src = sourceName(source) else { return nil }
-    for br in chain {
-      guard let json = try? await request(types: "url", source: src,
-                                          params: ["id": musicId, "br": "\(br)"]) as? [String: Any],
-            let u = json["url"] as? String, u.hasPrefix("http") else { continue }
-      let actualBr = ALHttp.int(json["br"]) ?? br
-      return ALMusicUrlInfo(url: u, quality: ALQualityBridge.fromBr(actualBr))
+    // 组织源未配置签名服务时直接放弃（对齐上游 musicUrl 的预检），避免无谓的三轮重试等待。
+    if ALGdSign.isOrgSource(src), !ALGdSign.hasConfig { return nil }
+    for attempt in 1...3 {
+      if Task.isCancelled { return nil }
+      do {
+        let json = try await request(types: "url", source: src,
+                                     params: ["id": musicId, "br": "\(br)"], timeout: 8) as? [String: Any]
+        if Task.isCancelled { return nil }
+        guard let json, let u = json["url"] as? String, u.hasPrefix("http") else {
+          throw ALSourceError.invalidResponse("GD 取链未返回播放链接")
+        }
+        let actualBr = ALHttp.int(json["br"]).flatMap { $0 > 0 ? $0 : nil } ?? br
+        return ALMusicUrlInfo(url: u, quality: ALQualityBridge.fromBr(actualBr))
+      } catch {
+        // 本次尝试失败：继续同档重试（上游 console.warn 的等价处理，Swift 此层不弹提示）
+      }
+      if attempt < 3 {
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+      }
     }
     return nil
   }

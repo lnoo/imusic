@@ -12,9 +12,11 @@ import Foundation
 //                 playlistTag.name 热门 tag；任一失败返回空，不回退 GET、不派生伪热门 tag）
 //   歌单 list     songlist.ts（/api/playlist/list?cat=&order=&offset=&limit=）
 //   歌单 search   songlist.ts（/api/search/get?type=1000）
-//   歌单 detail   songlist.ts（weapi /weapi/v3/playlist/detail：trackIds + privileges；
-//                 数量不等时按 1000/批走 weapi /weapi/v3/song/detail 补齐；GET 详情兜底）
-//   topSongs      topSongs.ts（动态 weapi toplist，失败回退本地精选 6 榜）
+//   歌单 detail   songlist.ts getListDetail（v0.4.10+：eapi /api/v3/playlist/detail 为主路径，
+//                 trackIds/privileges 对齐时用内嵌 tracks 构建、否则按 1000/批走 song/detail
+//                 补齐；total 取 playlist.trackCount；weapi 与明文 GET 为 iMusic 保留兜底）
+//   topSongs      topSongs.ts getList（v0.4.11+：weapi playlist/detail（n=10000）取 trackIds
+//                 后统一走 song/detail 构建，不再信任内嵌 tracks；动态 toplist，失败回退本地精选 6 榜）
 //   lyric         lyric.ts（eapi /api/song/lyric/v1：lrc/tlyric/romalrc）
 //   pic           pic.ts（任意 url 统一追加 param=500y500 升采样）
 //   url 兜底      GD音乐台 types=url（iMusic 独有的兜底行为，非扩展能力）
@@ -137,6 +139,35 @@ enum AnyListenWy {
       throw ALSourceError.invalidResponse("网易 weapi 响应异常")
     }
     return dict
+  }
+
+  // MARK: 网易 eapi 助手（对齐 wy/utils/index.ts eapiRequest，v0.4.10+ songlistDetail 主路径）
+  //
+  // eapi batch（interface.music.163.com/eapi/batch）+ referer/origin 头；cookie 参数对齐上游
+  // v0.4.10 起的签名（有值才发送 cookie 头）。iMusic 暂无 wy cookie 来源，该参数仅预留透传位。
+  // 响应解析/请求失败时按上游语义重试（首次 + 至多 3 次重试），仍失败抛出最后一次错误。
+
+  private static func wyEapi(_ urlPath: String, object: [String: Any], cookie: String? = nil) async throws -> [String: Any] {
+    var lastError: Error?
+    for attempt in 0...3 {
+      do {
+        let params = try iMusicSign.wyEapiParams(url: urlPath, object: object)
+        var headers = [
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36",
+          "referer": "https://music.163.com/",
+          "origin": "https://music.163.com",
+        ]
+        if let cookie, !cookie.isEmpty { headers["cookie"] = cookie }
+        let json = try await iMusicHttp.postForm("http://interface.music.163.com/eapi/batch", form: ["params": params],
+          headers: headers) as? [String: Any]
+        guard let json else { throw ALSourceError.invalidResponse("网易 eapi 响应异常") }
+        return json
+      } catch {
+        lastError = error
+        if attempt == 3 { break }
+      }
+    }
+    throw lastError ?? ALSourceError.invalidResponse("网易 eapi 响应异常")
   }
 
   /// songlist.ts filterTagInfo：按 categories[key] 分组，组内 id/name 均为 sub 名。
@@ -306,38 +337,18 @@ enum AnyListenWy {
   }
 
   static func songlistDetail(id: String, page: Int, limit: Int) async throws -> ALSonglistDetailResult {
-    // 主路径（对齐 songlist.ts getListDetail）：weapi /weapi/v3/playlist/detail
+    // 主路径（对齐 songlist.ts getListDetail，v0.4.10+ b487dde）：eapi /api/v3/playlist/detail
+    if let body = try? await wyEapi("/api/v3/playlist/detail", object: ["id": id, "n": limit, "s": 8]),
+       ALHttp.int(body["code"]) == 200,
+       let playlist = ALHttp.dict(body["playlist"]) {
+      return await songlistDetailResult(playlist: playlist, body: body, page: page, limit: limit)
+    }
+    // 兜底：weapi /weapi/v3/playlist/detail（保留既有稳健性路径，响应形状与 eapi 一致）
     if let body = try? await wyWeapi("https://music.163.com/weapi/v3/playlist/detail",
                                      object: ["id": id, "n": limit, "s": 8]),
        ALHttp.int(body["code"]) == 200,
        let playlist = ALHttp.dict(body["playlist"]) {
-      let trackIds = ALHttp.arr(playlist["trackIds"]) ?? []
-      let privileges = ALHttp.arr(body["privileges"]) ?? []
-      let info = ALSongListDetailInfo(
-        name: ALHttp.str(playlist["name"]),
-        img: playlist["coverImgUrl"] as? String,
-        desc: playlist["description"] as? String,
-        author: (playlist["creator"] as? [String: Any]).map { ALHttp.str($0["nickname"]) },
-        playCount: ALFormat.playCount(playlist["playCount"]),
-        date: nil) // 对齐扩展 info：formatPlayCount + 无 date
-      let start = max(0, (page - 1) * limit)
-      let list: [MusicInfo]
-      if trackIds.count == privileges.count,
-         let tracks = ALHttp.arr(playlist["tracks"]), !tracks.isEmpty {
-        // trackIds 与 privileges 一一对齐：直接由 tracks + privileges 构建（buildMusicList2）
-        list = Array(wyBuildMusicList(songs: tracks, privileges: privileges)
-          .dropFirst(start).prefix(limit))
-      } else {
-        // 数量不一致：按 1000/批走 musicDetail（weapi /weapi/v3/song/detail）补齐
-        let ids = trackIds.compactMap { ALHttp.int($0["id"]).map { String($0) } }
-        var built: [MusicInfo] = []
-        for batch in wyChunks(Array(ids.dropFirst(start).prefix(limit)), size: 1000) {
-          built.append(contentsOf: (try? await wyMusicDetail(ids: batch)) ?? [])
-        }
-        list = ALNormalize.dedup(built) { $0.songmid }
-      }
-      return ALSonglistDetailResult(list: list, total: trackIds.count,
-                                    page: page, limit: limit, info: info)
+      return await songlistDetailResult(playlist: playlist, body: body, page: page, limit: limit)
     }
 
     // 兜底：明文 GET /api/playlist/detail?id=（保留 iMusic 既有稳健性路径）
@@ -359,6 +370,41 @@ enum AnyListenWy {
     let slice = allTracks.dropFirst((page - 1) * limit).prefix(limit)
     let list = slice.compactMap(mapLegacySong)
     return ALSonglistDetailResult(list: list, total: total, page: page, limit: limit, info: info)
+  }
+
+  /// eapi/weapi 歌单详情共同解析（对齐 getListDetail）：
+  /// trackIds 与 privileges 一一对齐时由内嵌 tracks + privileges 构建（buildMusicList2），
+  /// 否则按 1000/批走 musicDetail（weapi /weapi/v3/song/detail）补齐；
+  /// total 取 playlist.trackCount（对齐 v0.4.11+ e557028），缺该字段时回退 trackIds.count。
+  private static func songlistDetailResult(playlist: [String: Any], body: [String: Any], page: Int, limit: Int) async -> ALSonglistDetailResult {
+    let trackIds = ALHttp.arr(playlist["trackIds"]) ?? []
+    let privileges = ALHttp.arr(body["privileges"]) ?? []
+    let info = ALSongListDetailInfo(
+      name: ALHttp.str(playlist["name"]),
+      img: playlist["coverImgUrl"] as? String,
+      desc: playlist["description"] as? String,
+      author: (playlist["creator"] as? [String: Any]).map { ALHttp.str($0["nickname"]) },
+      playCount: ALFormat.playCount(playlist["playCount"]),
+      date: nil) // 对齐扩展 info：formatPlayCount + 无 date
+    let start = max(0, (page - 1) * limit)
+    let list: [MusicInfo]
+    if trackIds.count == privileges.count,
+       let tracks = ALHttp.arr(playlist["tracks"]), !tracks.isEmpty {
+      // trackIds 与 privileges 一一对齐：直接由 tracks + privileges 构建（buildMusicList2）
+      list = Array(wyBuildMusicList(songs: tracks, privileges: privileges)
+        .dropFirst(start).prefix(limit))
+    } else {
+      // 数量不一致：按 1000/批走 musicDetail（weapi /weapi/v3/song/detail）补齐
+      let ids = trackIds.compactMap { ALHttp.int($0["id"]).map { String($0) } }
+      var built: [MusicInfo] = []
+      for batch in wyChunks(Array(ids.dropFirst(start).prefix(limit)), size: 1000) {
+        built.append(contentsOf: (try? await wyMusicDetail(ids: batch)) ?? [])
+      }
+      list = ALNormalize.dedup(built) { $0.songmid }
+    }
+    let total = ALHttp.int(playlist["trackCount"]) ?? trackIds.count
+    return ALSonglistDetailResult(list: list, total: total,
+                                  page: page, limit: limit, info: info)
   }
 
   // MARK: 排行榜（对齐 wy/topSongs.ts getBoards：动态 weapi toplist，失败回退本地 6 榜）
@@ -388,9 +434,62 @@ enum AnyListenWy {
   }
 
   static func topSongsDetail(id: String, page: Int, limit: Int) async throws -> ALTopSongsDetailResult {
-    let r = try await songlistDetail(id: id, page: page, limit: limit)
-    return ALTopSongsDetailResult(list: r.list, total: r.total, page: r.page, limit: r.limit,
-      info: ALTopSongsDetailInfo(name: r.info.name, pic: r.info.img, desc: r.info.desc, date: r.info.date))
+    do {
+      // 对齐 topSongs.ts getList（v0.4.11+ 0cd1c5b）：weapi playlist/detail（n=10000）仅取
+      // trackIds/trackCount，不再信任内嵌 tracks + privileges，统一按 id 走 song/detail 构建。
+      // iMusic 分页契约在解析层切片（Kw/Tx 同款），仅对当页 id slice 请求详情——
+      // 主页预览 limit=10 时不全量拉取整榜，分页语义与旧委托路径保持一致。
+      let body = try await wyWeapi("https://music.163.com/weapi/v3/playlist/detail",
+                                   object: ["id": id, "n": 10000, "p": 1])
+      guard ALHttp.int(body["code"]) == 200, let playlist = ALHttp.dict(body["playlist"]) else {
+        throw ALSourceError.invalidResponse("网易榜单详情失败")
+      }
+      let trackIds = (ALHttp.arr(playlist["trackIds"]) ?? []).compactMap { ALHttp.int($0["id"]).map { String($0) } }
+      let total = ALHttp.int(playlist["trackCount"]) ?? trackIds.count
+      let start = max(0, (page - 1) * limit)
+      let slice = Array(trackIds.dropFirst(start).prefix(limit))
+      var built: [MusicInfo] = []
+      for batch in wyChunks(slice, size: 1000) {
+        built.append(contentsOf: (try? await wyMusicDetail(ids: batch)) ?? [])
+      }
+      let info = ALTopSongsDetailInfo(
+        name: ALHttp.str(playlist["name"]),
+        pic: playlist["coverImgUrl"] as? String,
+        desc: playlist["description"] as? String,
+        date: formatYMD(playlist["updateTime"]))
+      return ALTopSongsDetailResult(list: ALNormalize.dedup(built) { $0.songmid },
+                                    total: total, page: page, limit: limit, info: info)
+    } catch {
+      // 兜底：保留既有路径（委托歌单详情，含 eapi/weapi/明文 GET 三级兜底）
+      let r = try await songlistDetail(id: id, page: page, limit: limit)
+      return ALTopSongsDetailResult(list: r.list, total: r.total, page: r.page, limit: r.limit,
+        info: ALTopSongsDetailInfo(name: r.info.name, pic: r.info.img, desc: r.info.desc, date: r.info.date))
+    }
+  }
+
+  /// dateFormat(_, 'Y-M-D')：兼容日期字符串与秒/毫秒时间戳（与 AnyListenTx 同名助手一致）
+  private static func formatYMD(_ value: Any?) -> String? {
+    let raw = ALHttp.str(value).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !raw.isEmpty else { return nil }
+    let parser = DateFormatter()
+    parser.locale = Locale(identifier: "en_US_POSIX")
+    var date: Date?
+    for fmt in ["yyyy-MM-dd HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZ",
+                "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd", "yyyy/MM/dd"] {
+      parser.dateFormat = fmt
+      if let parsed = parser.date(from: raw) { date = parsed; break }
+    }
+    if date == nil, let n = ALHttp.double(value) {
+      date = Date(timeIntervalSince1970: (n > 1e12 ? n : n * 1000) / 1000)
+    }
+    guard let date else {
+      let prefix = String(raw.prefix(10))
+      return prefix.count == 10 ? prefix : nil
+    }
+    let out = DateFormatter()
+    out.locale = Locale(identifier: "en_US_POSIX")
+    out.dateFormat = "yyyy-MM-dd"
+    return out.string(from: date)
   }
 
   // MARK: 歌词（对齐 wy/lyric.ts：eapi /api/song/lyric/v1：lrc + 翻译 + 罗马音）
@@ -427,7 +526,7 @@ enum AnyListenWy {
 
   // MARK: 播放直链兜底（iMusic 独有行为：GD音乐台 types=url；扩展无此能力，主路径自定义源）
 
-  static func musicUrl(_ music: MusicInfo, chain: [Int]) async -> ALMusicUrlInfo? {
-    await AnyListenGD.url(source: .wy, musicId: music.songmid, chain: chain)
+  static func musicUrl(_ music: MusicInfo, br: Int) async -> ALMusicUrlInfo? {
+    await AnyListenGD.url(source: .wy, musicId: music.songmid, br: br)
   }
 }

@@ -785,7 +785,7 @@ enum AnyListenKw {
 
   // MARK: 播放直链兜底（www playUrl，Secret 签名；免费歌曲直出可播直链）
 
-  static func musicUrl(_ music: MusicInfo, chain: [Int]) async -> ALMusicUrlInfo? {
+  static func musicUrl(_ music: MusicInfo) async -> ALMusicUrlInfo? {
     guard let token = await KwWeb.sessionToken(),
           let secret = KwWeb.secret(token: token) else { return nil }
     // www playUrl 只按 mid 直出当前可用流（免费歌曲 128k mp3；付费返回 code=-1 → 返回 nil 走换源）
