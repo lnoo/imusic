@@ -106,7 +106,7 @@ struct CoverBig: View {
     }
     .frame(width: 260, height: 260)
     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+    .shadow(color: .black.opacity(0.38), radius: 18, y: 14)
     // 封面动作浮层：hover 显形「复制 / 下载」（有封面才挂）
     .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     .overlay(alignment: .topTrailing) {

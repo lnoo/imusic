@@ -113,6 +113,8 @@ struct ContentView: View {
       }
 
     }
+    // 工具栏底透明：内容背景（backgroundExtensionEffect）延伸其下，滚动边缘渐隐无硬裁断线
+    .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     // 系统搜索：工具栏玻璃搜索域 + 系统建议呈现（替代自绘搜索栏与下拉浮层）
     .searchable(text: $search.keyword, placement: .toolbar)
     .searchSuggestions {

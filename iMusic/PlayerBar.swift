@@ -175,12 +175,13 @@ struct PlayerBar: View {
               if case .failed = player.playbackState { return "arrow.clockwise" }
               return player.isPlaying ? "pause.fill" : "play.fill"
             }())
-              .font(Theme.body(.bold))
-              .frame(width: 36, height: 36)
+              .font(.system(size: 22, weight: .semibold))
+              .foregroundStyle(Theme.accentText)
+              .frame(width: 32, height: 32)
           }
-          .buttonStyle(.glassProminent)
-          .tint(Theme.accent)
+          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
           .disabled(!player.canTogglePlayback)
+          .opacity(player.canTogglePlayback ? 1 : 0.35)
           .help({
             if case .failed = player.playbackState { return "重试播放" }
             return player.isPlaying ? "暂停" : "播放"
