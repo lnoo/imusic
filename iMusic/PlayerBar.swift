@@ -17,6 +17,14 @@ struct PlayerBar: View {
   @State private var dismissVolumeTask: Task<Void, Never>?
   @State private var isHoverCover = false
 
+  /// 播放条本体高度与距窗底边距；详情区滚动内容底部让位（ContentView 的 contentMargins）以此计算
+  static let height: CGFloat = 70
+  static let bottomPadding: CGFloat = 12
+  /// 滚到底时末行与播放条顶边之间的呼吸间隙
+  static let clearanceGap: CGFloat = 12
+  /// 详情区滚动内容需要的底部总让位：条高 + 底边距 + 间隙
+  static var clearance: CGFloat { height + bottomPadding + clearanceGap }
+
   private var currentSong: MusicInfo? { player.current }
 
   /// 次级行内容：加载/失败态展示 status（解析进展、失败原因），稳态显示歌手。
@@ -100,11 +108,9 @@ struct PlayerBar: View {
   }
 
   var body: some View {
-    // 中间播控相对播放条整体真居中：左右等宽列（上限 200）+ 等分 Spacer；窄窗时等宽列收窄（下限 120），
-    // 中间至少留 176（192 含 Spacer 下限 16），48/32 为内边距（24×2）与 HStack 间距常量
     GeometryReader { geo in
       let sideWidth = min(200, max(120, (geo.size.width - 48 - 32 - 192) / 2))
-    HStack(spacing: 16) {
+    HStack(spacing: 10) {
       // 左：曲目信息
       HStack(spacing: 12) {
         Button {
@@ -337,15 +343,12 @@ struct PlayerBar: View {
       .frame(width: sideWidth, alignment: .trailing)
     }
     .padding(.horizontal, 24)
-    .padding(.vertical, 12)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .frame(height: 84)
+    .frame(height: Self.height)
     .frame(maxWidth: .infinity)
-    // 玻璃层：浮动于内容之上（Liquid Glass 功能层），边缘高光+自适应阴影由系统提供；
-    // contentShape 显式定义命中区——玻璃材质本身不参与命中，控件空隙会穿透到下层内容
-    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    .contentShape(RoundedRectangle(cornerRadius: 70, style: .continuous))
+    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 70, style: .continuous))
     .zIndex(1)
     .onChange(of: player.current?.id) { _, _ in
       resetSlider()

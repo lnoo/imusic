@@ -56,13 +56,17 @@ struct ContentView: View {
               insertion: .move(edge: navDirection).combined(with: .opacity),
               removal: .move(edge: navDirection == .trailing ? .leading : .trailing).combined(with: .opacity)
             ))
-
-          // 浮动播放条：玻璃层悬于内容之上，内容可从其下滚过（边缘渐隐见 glassScrollEdges）
+            // 播放条悬浮详情底部：给区内 ScrollView/Form 统一加底部内容让位，
+            // 滚到底时末行停在播放条上方，不被遮挡（详见 PlayerBar.clearance）；
+            // macOS List 不支持 contentMargins，各 List 页末尾以透明垫高行兜底
+            .contentMargins(.bottom, PlayerBar.clearance, for: .scrollContent)
           VStack(spacing: 0) {
             Spacer()
             PlayerBar(sel: $sel)
-              .padding(.horizontal, 14)
-              .padding(.bottom, 12)
+              .padding(.leading, 14)
+              // 右侧多让出滚动条槽位，避免播放条圆角贴住纵向滚动条拇指
+              .padding(.trailing, 24)
+              .padding(.bottom, PlayerBar.bottomPadding)
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

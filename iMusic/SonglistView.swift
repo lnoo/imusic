@@ -346,6 +346,13 @@ struct SonglistDetailView: View {
               .listRowBackground(Color.clear)
               .listRowSeparator(.hidden)
           }
+          // 底部让位：macOS List 不支持 contentMargins（祖先/直加均无效），末尾透明垫高行兜底
+          Color.clear
+            .frame(height: PlayerBar.clearance)
+            .accessibilityHidden(true)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
       }
     }
