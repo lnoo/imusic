@@ -16,7 +16,7 @@ struct PlaylistView: View {
         HStack(alignment: .center, spacing: 16) {
           if let cover = pl.songs.first?.picUrl {
             CoverThumb(url: cover, size: 96, cornerRadius: Theme.radiusCover)
-              .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+              .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
           } else {
             RoundedRectangle(cornerRadius: Theme.radiusCover, style: .continuous)
               .fill(LinearGradient(colors: [Theme.accent.opacity(0.55), Theme.cardHover], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -52,15 +52,8 @@ struct PlaylistView: View {
           }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 24)
+        .padding(.top, 32)
         .padding(.bottom, 14)
-        .background(
-          LinearGradient(
-            colors: [Theme.cardHover.opacity(0.55), Theme.bg],
-            startPoint: .top,
-            endPoint: .bottom
-          )
-        )
 
         if pl.songs.isEmpty {
           EmptyStateView(

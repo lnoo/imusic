@@ -318,7 +318,7 @@ struct SonglistDetailView: View {
     List(selection: $selectedSongID) {
       Section {
         detailHeader(item)
-          .listRowInsets(EdgeInsets(top: 24, leading: 24, bottom: 7, trailing: 24))
+          .listRowInsets(EdgeInsets(top: 32, leading: 24, bottom: 7, trailing: 24))
           .listRowBackground(Color.clear)
           .listRowSeparator(.hidden)
         actionBar
@@ -366,7 +366,7 @@ struct SonglistDetailView: View {
   private func detailHeader(_ item: ALSongListItem) -> some View {
     HStack(alignment: .center, spacing: 16) {
       CoverThumb(url: item.img, size: 96, cornerRadius: 8)
-        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
 
       VStack(alignment: .leading, spacing: 4) {
         Text(item.name)
