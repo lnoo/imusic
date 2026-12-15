@@ -213,6 +213,7 @@ final class AppState {
   func reloadSource() async {
     reloadSeq += 1
     let seq = reloadSeq
+    api.updateAlert = nil
     let ids = api.enabledSourceIds.filter { $0.hasPrefix("user_api_") }
     guard !ids.isEmpty else {
       engine.unload()

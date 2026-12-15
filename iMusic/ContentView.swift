@@ -41,6 +41,7 @@ struct ContentView: View {
       if let banner = scriptErrorBanner {
         SourceUpdateBannerView(banner: banner) {
           scriptErrorBanner = nil
+          state.api.updateAlert = nil
         }
       }
       
@@ -82,9 +83,8 @@ struct ContentView: View {
     // 源脚本更新提示统一走顶部横幅（SourceUpdateBannerView）：
     // onChange 兜运行中收到的 alert，onAppear 兜视图安装前已存在的 alert
     .onChange(of: state.api.updateAlert) { _, newAlert in
-      if let alert = newAlert {
-        scriptErrorBanner = SourceUpdateBanner(message: alert.log, updateUrl: alert.updateUrl)
-      }
+      // nil（如重载清源时）同步收起横幅；非 nil 显示新提示
+      scriptErrorBanner = newAlert.map { SourceUpdateBanner(message: $0.log, updateUrl: $0.updateUrl) }
     }
     .onAppear {
       if let alert = state.api.updateAlert {
