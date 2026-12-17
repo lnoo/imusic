@@ -75,18 +75,22 @@ struct SourceSettingsView: View {
   }
 
   var body: some View {
-    Form {
-      Section {
-        header
+    // 标题在 Form 外：grouped 的 Section 会给整段套卡片底，标题单独成段只剩一条空灰底
+    VStack(alignment: .leading, spacing: 0) {
+      header
+        .padding(.horizontal, 20)
+        .padding(.top, Theme.spaceMD)
+        .padding(.bottom, Theme.spaceXS)
+      Form {
+        appearanceCard
+        currentSourceCard
+        importCard
+        installedCard
+        builtinCard
+        gdSignCard
       }
-      appearanceCard
-      currentSourceCard
-      importCard
-      installedCard
-      builtinCard
-      gdSignCard
+      .formStyle(.grouped)
     }
-    .formStyle(.grouped)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     // 背景交还系统层：Settings 场景用系统窗口背景、页内嵌入时透出详情区底色
     .preferredColorScheme(state.appearanceMode.colorScheme)
@@ -101,22 +105,14 @@ struct SourceSettingsView: View {
   // MARK: - 区块
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text("设置")
-        .font(Theme.display())
-        .foregroundStyle(Theme.text)
-      Text("导入 JS 脚本或 JSON 清单，支持在线地址与本地文件；最多启用 3 个源，按列表顺序决定优先级（靠前者优先）。")
-        .font(Theme.bodySM())
-        .foregroundStyle(Theme.text2)
-    }
+    Text("设置")
+      .font(Theme.display())
+      .foregroundStyle(Theme.text)
   }
 
   private var appearanceCard: some View {
     settingsCard(title: "外观") {
       VStack(alignment: .leading, spacing: Theme.spaceXS) {
-        Text("默认跟随系统外观；浅色/深色为固定外观，主窗口、菜单栏与设置窗口同步生效。")
-          .font(Theme.caption())
-          .foregroundStyle(Theme.text2)
         Picker("", selection: Binding(
           get: { state.appearanceMode },
           set: { state.appearanceMode = $0 }
@@ -131,8 +127,7 @@ struct SourceSettingsView: View {
     }
   }
 
-  private var currentSourceCard: some View {
-    settingsCard(title: "启用的源（最多 \(UserApiStore.maxEnabledSources) 个 · 顺序即优先级）") {
+  private var currentSourceCard: some View {    settingsCard(title: "启用的源（最多 \(UserApiStore.maxEnabledSources) 个 · 顺序即优先级）") {
       if api.list.isEmpty {
         Text("暂未导入自定义源，当前使用内置搜索与播放。")
           .font(Theme.body())

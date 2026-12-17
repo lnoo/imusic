@@ -1,6 +1,5 @@
 import SwiftUI
 
-// MARK: - 全宽底部播放条
 struct PlayerBar: View {
   @Environment(PlayerStore.self) private var player
   @Environment(LibraryStore.self) private var library
@@ -17,18 +16,13 @@ struct PlayerBar: View {
   @State private var dismissVolumeTask: Task<Void, Never>?
   @State private var isHoverCover = false
 
-  /// 播放条本体高度与距窗底边距；详情区滚动内容底部让位（ContentView 的 contentMargins）以此计算
   static let height: CGFloat = 70
   static let bottomPadding: CGFloat = 12
-  /// 滚到底时末行与播放条顶边之间的呼吸间隙
   static let clearanceGap: CGFloat = 12
-  /// 详情区滚动内容需要的底部总让位：条高 + 底边距 + 间隙
   static var clearance: CGFloat { height + bottomPadding + clearanceGap }
 
   private var currentSong: MusicInfo? { player.current }
 
-  /// 次级行内容：加载/失败态展示 status（解析进展、失败原因），稳态显示歌手。
-  /// status 的稳态文案（"正在播放 X"/"已暂停"）与播控按钮状态冗余，不展示。
   private var secondaryLine: (text: String, color: Color, help: String) {
     switch player.playbackState {
     case .failed:
@@ -133,7 +127,6 @@ struct PlayerBar: View {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
 
-          // 次级行：加载/失败态展示 status 实时进展（解析中/换源中/失败原因），稳态显示歌手
           Text(secondaryLine.text)
             .font(Theme.caption())
             .foregroundStyle(secondaryLine.color)
@@ -223,7 +216,6 @@ struct PlayerBar: View {
               get: { displayedProgress },
               set: { value in
                 dragProgress = value
-                // 拖动期间进入 scrub；松手后的乐观区间（seekTarget 非空）忽略偶发 set
                 if seekTarget == nil { isDraggingSlider = true }
               }
             ),
@@ -253,7 +245,6 @@ struct PlayerBar: View {
 
       Spacer(minLength: 8)
 
-      // 右：喜欢 / 下载 / 音量（滑条浮动，不占文档流）
       HStack(spacing: 12) {
         Button(action: toggleLike) {
           Image(systemName: isLiked ? "heart.fill" : "heart")

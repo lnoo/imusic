@@ -24,6 +24,10 @@ import Observation
 //   5. 用 .enabled(...) 表达"这个控件能不能点"，替代返回 MPRemoteCommandHandlerStatus。
 //   6. 新增循环/随机模式命令：系统级 repeat/shuffle 直接落到 PlayerStore.mode，
 //      与控制中心、耳机、AirPlay 上看到的状态保持同一份真相。
+//   7. 切歌加载期冻结发布面（勿回退）：play() 先进入 .loading 且时长归零，若此时把新曲目
+//      （duration=nil）+ .buffering 快照发给系统，菜单栏实时活动会判定活动结束而撤下胶囊，
+//      等曲目 ready 才重新出现——每切一首闪一次。加载期保持上一首发布面不动，ready/failed
+//      时一次性换成新曲目（快照先行、内容随后；时长优先 AVPlayer，缺失时用 interval 兜底）。
 //
 // 会话生命周期：有曲目 → 建会话并请求成为应用主会话；清空曲目 → 会话置 nil 撤下条目。
 // 另一 App（Music/Spotify）抢走主会话后再播放时重新请求一次，避免"我在播、系统显示别人"。
@@ -49,8 +53,12 @@ final class NowPlayingController: MediaSessionRepresentable {
   @ObservationIgnored private var lastFire: [String: TimeInterval] = [:]
   @ObservationIgnored private var requestingPrimacy = false
 
-  /// content 重建键：曲目 / 时长 / 封面任一变化才重发元数据
+  /// content 重建键：曲目 / 封面任一变化才重发元数据（时长不入键——ready 时已从 AVPlayer
+  /// 取到真实时长一次定稿，后续时长微调不值得为此重发一整个内容）
   @ObservationIgnored private var contentKey: String?
+  /// commands 重建键：仅可用性/模式真的变化时才重发（arm 随 currentTime 每 0.5s 触发一次发布，
+  /// 无条件重建命令数组等于每 tick 向系统同步一遍）
+  @ObservationIgnored private var commandsSignature: String?
   /// 上一次快照的基准：MediaPlaybackSnapshot 只有 init 没有读取口，自己记一份用于判断"是否跳变"
   @ObservationIgnored private var pushedState: MediaPlaybackSnapshot.PlaybackState?
   @ObservationIgnored private var pushedElapsed: TimeInterval = 0
@@ -75,14 +83,20 @@ final class NowPlayingController: MediaSessionRepresentable {
       endSession()
       return
     }
-    publishContent(song, player: player)
+    // 加载期冻结：上一首的发布面（胶囊）保持不动，直到新曲目 ready（或失败）才一次性替换。
+    // 此窗口内 pause/play 对系统本就不可用（PlayerStore.canTogglePlayback 在 .loading 为 false），
+    // 冻结不损失任何真实可执行的操作；曲目解析失败时在 .failed 分支照常发布新曲目。
+    if player.playbackState == .loading { return }
+    // 快照先行、内容随后：框架逐属性同步到系统时，中间态是「旧内容 + 新进度（elapsed 已归零）」，
+    // 而非「新内容 + 旧进度（elapsed 还是上一首的、可能超过新曲时长）」，后者会让系统误判活动结束。
     publishSnapshot(player)
+    publishContent(song, player: player)
     publishCommands(player)
     startSessionIfNeeded(player)
   }
 
   private func publishContent(_ song: MusicInfo, player: PlayerStore) {
-    let key = "\(song.id)|\(player.duration)|\(song.picUrl ?? "-")"
+    let key = "\(song.id)|\(song.picUrl ?? "-")"
     guard key != contentKey else { return }
     contentKey = key
     content = MusicContent(
@@ -91,9 +105,24 @@ final class NowPlayingController: MediaSessionRepresentable {
       artistName: song.singer,
       albumName: song.albumName,
       type: .audio,
-      duration: player.duration.isFinite && player.duration > 0 ? .finite(player.duration) : nil,
+      duration: Self.knownDuration(of: song, playerDuration: player.duration).map(MediaDuration.finite),
       artwork: Self.artwork(for: song)
     )
+  }
+
+  /// 内容时长：优先 AVPlayer 的真实时长；尚未就绪（预装 .idle / 失败）时用歌曲自带时长兜底——
+  /// intervalSecs 为各源解析层统一存的秒数，interval 为 "mm:ss"/"hh:mm:ss" 形状（"--/--" 非法值自然淘掉）。
+  /// 发 nil 时长的内容会被系统当成无进度/不确定态，是切歌胶囊闪退的另一半原因，必须避免。
+  private static func knownDuration(of song: MusicInfo, playerDuration: Double) -> TimeInterval? {
+    if playerDuration.isFinite, playerDuration > 0 { return playerDuration }
+    if let raw = song.extra?["intervalSecs"], let secs = Double(raw), secs > 0, secs <= 86_400 { return secs }
+    guard let interval = song.interval, !interval.isEmpty else { return nil }
+    var seconds: TimeInterval = 0
+    for part in interval.split(separator: ":") {
+      guard let value = Double(part) else { return nil }
+      seconds = seconds * 60 + value
+    }
+    return seconds > 0 ? seconds : nil
   }
 
   /// 封面 provider：系统按需（并按其需要的尺寸）回调，可能发生在任意线程 → 只捕获 Sendable 值。
@@ -116,7 +145,9 @@ final class NowPlayingController: MediaSessionRepresentable {
       // 已装载未解析（stage 预装态）：与旧实现一致，对外显示为「暂停」
       state = .paused
     case .loading:
-      state = .buffering
+      // 不可达（publish() 在 .loading 时冻结发布面）；兜底按暂停——向系统发布 .buffering
+      // 会让菜单栏实时活动判定活动结束而撤下胶囊，正是切歌闪退的成因之一
+      state = .paused
     case .ready:
       state = player.isPlaying ? .playing() : .paused
     case .failed:
@@ -155,6 +186,12 @@ final class NowPlayingController: MediaSessionRepresentable {
     let canNext = player.canGoNext
     let canPrevious = player.canGoPrevious
     let canSeek = player.canSeek
+
+    // 签名未变则不重发：arm 随 currentTime 每 0.5s 触发 publish，命令闭包捕获的是
+    // [weak self] 并实时读 PlayerStore 状态，旧数组依然有效，无需每 tick 换一遍
+    let signature = "\(canPlay)|\(canPause)|\(canNext)|\(canPrevious)|\(canSeek)|\(repeatMode)|\(shuffleMode)"
+    guard signature != commandsSignature else { return }
+    commandsSignature = signature
 
     commands = [
       .play { [weak self] in self?.play() }.enabled(canPlay),
@@ -204,6 +241,7 @@ final class NowPlayingController: MediaSessionRepresentable {
   /// 无曲目：撤下会话（对齐旧实现把 nowPlayingInfo 置 nil）
   private func endSession() {
     contentKey = nil
+    commandsSignature = nil
     pushedState = nil
     pushedElapsed = 0
     pushedAt = .distantPast

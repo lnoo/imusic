@@ -12,6 +12,18 @@
 
 ---
 
+## 🚫 不做向后兼容，只用最新 macOS API
+
+本项目只面向最新 macOS，**不保留任何向后兼容代码**：
+
+- **不写可用性分支**：禁止 `if #available` / `@available` / `ProcessInfo.operatingSystemVersion` 之类的版本判断与降级路径。
+- **不用已弃用 API**：不使用旧版替代品（如 `foregroundColor`、`NavigationView`、旧式 `onChange(of:perform:)`、`cornerRadius`、`accentColor` 等），一律直接使用当前最新 API。
+- **不加兼容层**：不为旧系统、旧数据格式或旧行为保留 shim、polyfill、双实现；需要变更时直接替换。
+- **部署目标即最新**：`MACOSX_DEPLOYMENT_TARGET` 保持最新 macOS 版本，不为了多版本支持而下调。
+- 注意：网络源/播放地址的降级链、无障碍偏好回退属于业务逻辑，不在此限制范围内。
+
+---
+
 ## 📁 官方扩展 submodule（`extensions/`）
 
 `extensions/` 下是 any-listen 生态的 3 个官方扩展，作为 **git submodule** 直接纳入本项目，

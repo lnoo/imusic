@@ -294,7 +294,7 @@ struct BoardDetailView: View {
   var body: some View {
     Group {
       if board != nil {
-        List(selection: $selectedSongID) {
+        List {
           Section {
             detailHeader
               .listRowInsets(EdgeInsets(top: 24, leading: 24, bottom: 7, trailing: 24))
@@ -319,8 +319,11 @@ struct BoardDetailView: View {
           } else {
             Section {
               ForEach(Array(songs.enumerated()), id: \.element.id) { i, song in
-                SongRow(song: song, queue: songs, showIndex: i + 1, inSystemList: true)
-                  .tag(song.id)
+                SongRow(
+                  song: song, queue: songs, showIndex: i + 1,
+                  isSelected: selectedSongID == song.id,
+                  onSelect: { selectedSongID = song.id }
+                )
                   .listRowInsets(EdgeInsets(top: 3, leading: 24, bottom: 3, trailing: 24))
                   .listRowBackground(Color.clear)
                   .listRowSeparator(.hidden)

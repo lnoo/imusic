@@ -1,9 +1,6 @@
 import SwiftUI
 import Observation
 
-// MARK: - Spotify 双外观 UI：侧栏 + 内容区 + 全宽底部播放条（外观由设置驱动）
-
-// MARK: - 主框架 (ContentView)：侧栏 + 内容 + 全宽播放条
 struct ContentView: View {
   @Environment(AppState.self) private var state
   @Environment(LibraryStore.self) private var library
@@ -34,10 +31,16 @@ struct ContentView: View {
     sel = next
   }
 
+  private var detailIsList: Bool {
+    switch sel {
+    case .playlist(_), .board(_), .songlistDetail(_, _), .history, .downloads: true
+    case .home, .search, .songlists, .nowPlaying, .source: false
+    }
+  }
+
   var body: some View {
     @Bindable var search = search
     VStack(spacing: 0) {
-      // 脚本错误/更新横幅
       if let banner = scriptErrorBanner {
         SourceUpdateBannerView(banner: banner) {
           scriptErrorBanner = nil
@@ -45,7 +48,6 @@ struct ContentView: View {
         }
       }
       
-      // 系统分栏：侧边栏自动 adopt Liquid Glass 浮动形态；播放条浮于详情底部（玻璃层）
       NavigationSplitView {
         SidebarView(sel: $sel)
           .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 300)
@@ -57,15 +59,11 @@ struct ContentView: View {
               insertion: .move(edge: navDirection).combined(with: .opacity),
               removal: .move(edge: navDirection == .trailing ? .leading : .trailing).combined(with: .opacity)
             ))
-            // 播放条悬浮详情底部：给区内 ScrollView/Form 统一加底部内容让位，
-            // 滚到底时末行停在播放条上方，不被遮挡（详见 PlayerBar.clearance）；
-            // macOS List 不支持 contentMargins，各 List 页末尾以透明垫高行兜底
-            .contentMargins(.bottom, PlayerBar.clearance, for: .scrollContent)
+            .detailBottomMargin(!detailIsList)
           VStack(spacing: 0) {
             Spacer()
             PlayerBar(sel: $sel)
               .padding(.leading, 14)
-              // 右侧多让出滚动条槽位，避免播放条圆角贴住纵向滚动条拇指
               .padding(.trailing, 24)
               .padding(.bottom, PlayerBar.bottomPadding)
           }
@@ -78,12 +76,9 @@ struct ContentView: View {
       }
     }
     .preferredColorScheme(state.appearanceMode.colorScheme)
-    // 工具栏搜索框等 AppKit 控件 focus 时不画系统边框（焦点无可见指示为产品取舍）
     .suppressFocusRing()
-    // 源脚本更新提示统一走顶部横幅（SourceUpdateBannerView）：
-    // onChange 兜运行中收到的 alert，onAppear 兜视图安装前已存在的 alert
+    .warmUpTextInput()
     .onChange(of: state.api.updateAlert) { _, newAlert in
-      // nil（如重载清源时）同步收起横幅；非 nil 显示新提示
       scriptErrorBanner = newAlert.map { SourceUpdateBanner(message: $0.log, updateUrl: $0.updateUrl) }
     }
     .onAppear {
@@ -117,9 +112,7 @@ struct ContentView: View {
       }
 
     }
-    // 工具栏底透明：内容背景（backgroundExtensionEffect）延伸其下，滚动边缘渐隐无硬裁断线
     .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-    // 系统搜索：工具栏玻璃搜索域 + 系统建议呈现（替代自绘搜索栏与下拉浮层）
     .searchable(text: $search.keyword, placement: .toolbar)
     .searchSuggestions {
       ForEach(search.suggestions.prefix(8), id: \.self) { word in
@@ -143,7 +136,6 @@ struct ContentView: View {
         }
       }
     }
-    // 输入触发 mg 搜索提示（250ms 防抖，防抖在 SearchService 内）
     .onChange(of: search.keyword) { _, kw in
       if kw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         search.clearSuggestions()
@@ -178,6 +170,16 @@ struct ContentView: View {
     case .source: SourceSettingsView()
     case .playlist(let id): PlaylistView(playlistId: id)
     case .board(let id): BoardDetailView(boardId: id, sel: $sel)
+    }
+  }
+}
+
+private extension View {
+  @ViewBuilder func detailBottomMargin(_ enabled: Bool) -> some View {
+    if enabled {
+      contentMargins(.bottom, PlayerBar.clearance, for: .scrollContent)
+    } else {
+      self
     }
   }
 }

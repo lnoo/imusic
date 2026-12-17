@@ -86,21 +86,23 @@ struct AppPressFeedbackStyle: ButtonStyle {
 
 /// AppKit 输入框（NSTextField/NSSearchField/NSSecureTextField 等 NSControl 子类）的
 /// focus ring 由 AppKit 自绘，SwiftUI 的 `.focusEffectDisabled()` 管不到（工具栏搜索框最典型）。
-/// 本安装器挂在视图背景中，沿层级向上找到窗口根视图后递归，把所有 NSControl 的
-/// `focusRingType` 设为 `.none`（公开 API）；只去掉 active 时的边框，静止边框/底色保留。
-/// 工具栏搜索字段在展开编辑时才被创建，故另监听窗口 firstResponder 变化与 becomeKey，
-/// 在新实例获得焦点的瞬间补设；键盘焦点不再有可见指示为产品取舍，
-/// VoiceOver 的系统光标不受影响。
+///
+/// 只在这个控件「获得焦点的那一刻」按需关掉它自己的焦点环（O(1)）：文本编辑期间
+/// `window.firstResponder` 是 field editor（NSTextView），其 `delegate` 即所属输入框，
+/// 直接定位即可。不再在每次 firstResponder 变化时同步递归整窗视图树——那笔全树遍历
+/// 压在焦点切换事件上，首次聚焦工具栏搜索框时与文本输入栈初始化叠加在同一次主线程
+/// 突发里，会挤掉 CoreAudio 的一轮 I/O 周期（正在播放的歌曲听到一声短暂杂音）。
+/// 键盘焦点不再有可见指示为产品取舍，VoiceOver 的系统光标不受影响。
 @MainActor
 private struct FocusRingSuppressor: NSViewRepresentable {
   func makeNSView(context: Context) -> SuppressorView {
     let view = SuppressorView()
-    view.suppress()
+    view.attach()
     return view
   }
 
   func updateNSView(_ nsView: SuppressorView, context: Context) {
-    nsView.suppress()
+    nsView.attach()
   }
 
   final class SuppressorView: NSView {
@@ -113,27 +115,7 @@ private struct FocusRingSuppressor: NSViewRepresentable {
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
-      // 工具栏搜索框在点击展开时才创建新实例、且不触发 SwiftUI 更新，
-      // 故常驻监听窗口 firstResponder 变化（获得焦点瞬间重设）与窗口变为 key 时机。
-      firstResponderObservation?.invalidate()
-      firstResponderObservation = nil
-      if let keyNotificationObserver {
-        NotificationCenter.default.removeObserver(keyNotificationObserver)
-        self.keyNotificationObserver = nil
-      }
-      guard let window else { return }
-      // firstResponder 只在主线程变化、通知也投递到主队列，回调内可安全假定主线程隔离
-      firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
-        guard let self else { return }
-        MainActor.assumeIsolated { self.suppress() }
-      }
-      keyNotificationObserver = NotificationCenter.default.addObserver(
-        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
-      ) { [weak self] _ in
-        guard let self else { return }
-        MainActor.assumeIsolated { self.suppress() }
-      }
-      suppress()
+      attach()
     }
 
     deinit {
@@ -143,26 +125,110 @@ private struct FocusRingSuppressor: NSViewRepresentable {
       }
     }
 
-    func suppress() {
-      _ = suppressNow()
-      // 层级在本次更新之后才搭完（如工具栏搜索字段在布局阶段创建）时下帧再遍历一次
-      DispatchQueue.main.async { [weak self] in _ = self?.suppressNow() }
-    }
-
-    @discardableResult
-    private func suppressNow() -> Bool {
-      var root: NSView? = self
-      while let parent = root?.superview { root = parent }
-      guard let root else { return false }
-      Self.apply(to: root)
-      return true
-    }
-
-    private static func apply(to view: NSView) {
-      if let control = view as? NSControl, control.focusRingType != .none {
-        control.focusRingType = .none
+    /// 幂等绑定当前窗口：工具栏搜索框在点击展开时才创建新实例、且不触发 SwiftUI 更新，
+    /// 故靠 firstResponder 变化捕获「新实例获得焦点」的瞬间；becomeKey 兜住初始焦点。
+    func attach() {
+      firstResponderObservation?.invalidate()
+      firstResponderObservation = nil
+      if let keyNotificationObserver {
+        NotificationCenter.default.removeObserver(keyNotificationObserver)
+        self.keyNotificationObserver = nil
       }
-      for subview in view.subviews { apply(to: subview) }
+      guard let window else { return }
+      // firstResponder 只在主线程变化、通知也投递到主队列，回调内可安全假定主线程隔离
+      firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
+        MainActor.assumeIsolated { self?.style(window.firstResponder) }
+      }
+      keyNotificationObserver = NotificationCenter.default.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+      ) { [weak self, weak window] _ in
+        MainActor.assumeIsolated { self?.style(window?.firstResponder) }
+      }
+      style(window.firstResponder)
+    }
+
+    /// 只处理获得焦点的那个控件；控件可能在 becomeFirstResponder 之后自行重建 cell，
+    /// 下帧再压一次（仍是 O(1)，且不占用焦点事件本身的时间）。
+    private func style(_ responder: NSResponder?) {
+      guard let control = Self.control(for: responder) else { return }
+      Self.removeFocusRing(control)
+      DispatchQueue.main.async { [weak control] in
+        MainActor.assumeIsolated {
+          guard let control else { return }
+          Self.removeFocusRing(control)
+        }
+      }
+    }
+
+    /// field editor（NSTextView）的 delegate 就是所属输入框；非文本控件直接命中自身
+    private static func control(for responder: NSResponder?) -> NSControl? {
+      if let control = responder as? NSControl { return control }
+      if let editor = responder as? NSTextView { return editor.delegate as? NSControl }
+      return nil
+    }
+
+    private static func removeFocusRing(_ control: NSControl) {
+      if control.focusRingType != .none { control.focusRingType = .none }
+    }
+  }
+}
+
+// MARK: - 文本输入栈预热
+
+/// macOS 的 field editor / NSTextInputContext / 输入法会话都在「本进程第一次进入文本编辑」
+/// 时才建立。这次一次性初始化会 burst 在主线程上，使进程内的 CoreAudio HAL I/O 线程错过一轮
+/// 周期（日志：HALC_ProxyIOContext::IOWorkLoop: skipping cycle due to overload），
+/// 听感就是第一次点搜索框时正在播放的歌曲出现一声短暂杂音，之后再聚焦不再复现。
+///
+/// 标准做法是把这笔一次性成本挪到启动后、播放前的静默期：让一个不可见的 NSTextField
+/// 先成为一次 first responder，把 field editor、输入上下文与输入法连接都建好，随后立即归还。
+/// 注意不能 `isHidden = true`（隐藏视图无法成为第一响应者），用零 alpha + 屏外坐标。
+@MainActor
+private enum TextInputWarmup {
+  private static var hasWarmed = false
+
+  static func run(in host: NSView, window: NSWindow) {
+    guard !hasWarmed else { return }
+    hasWarmed = true
+    let probe = NSTextField(frame: NSRect(x: -10_000, y: -10_000, width: 1, height: 1))
+    probe.isEditable = true
+    probe.isSelectable = true
+    probe.isBordered = false
+    probe.drawsBackground = false
+    probe.focusRingType = .none
+    probe.alphaValue = 0
+    // 挂到 NSViewRepresentable 自己的宿主视图下，不直接写入 SwiftUI 管理的 NSHostingController.view
+    host.addSubview(probe)
+    let previous = window.firstResponder
+    _ = window.makeFirstResponder(probe)
+    if let previous { _ = window.makeFirstResponder(previous) }
+    // 回迁失败时移除即让窗口收回焦点，不残留一个隐形 first responder
+    probe.removeFromSuperview()
+  }
+}
+
+@MainActor
+private struct TextInputWarmupBridge: NSViewRepresentable {
+  func makeNSView(context: Context) -> BridgeView { BridgeView() }
+  func updateNSView(_ nsView: BridgeView, context: Context) {}
+
+  final class BridgeView: NSView {
+    private var scheduled = false
+
+    /// 纯观察者：永不参与命中测试，不挡上层点击。
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      guard window != nil, !scheduled else { return }
+      scheduled = true
+      // 让窗口先完成首帧，别和启动期绘制抢同一轮主线程
+      DispatchQueue.main.async { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, let window = self.window else { return }
+          TextInputWarmup.run(in: self, window: window)
+        }
+      }
     }
   }
 }
@@ -173,12 +239,18 @@ extension View {
   func suppressFocusRing() -> some View {
     background(FocusRingSuppressor())
   }
+
+  /// 一次性预热文本输入栈（进程内只生效一次）：避免首次聚焦输入框时挤掉音频 I/O 周期。
+  /// 挂在主窗口根视图上；设置窗口等后续场景复用已建好的输入栈，无需重复预热。
+  func warmUpTextInput() -> some View {
+    background(TextInputWarmupBridge())
+  }
 }
 
 // MARK: - 窗口外观同步桥
 
 /// `.preferredColorScheme` 只改 SwiftUI 子树环境色，改不动 AppKit 窗口材质
-/// （MenuBarExtra 面板、Settings 窗标题栏/Form 背景等仍跟系统外观）。
+/// （Settings 窗标题栏/Form 背景等仍跟系统外观）。
 /// 本桥挂在各场景根内容上，在视图进窗口与外观模式变化时把
 /// `window.appearance` 设为应用设置对应值（跟随系统时设 nil 复位）。
 /// 与各视图已有的 `.preferredColorScheme` 并存、保持一致。
@@ -220,8 +292,9 @@ private struct WindowAppearanceBridge: NSViewRepresentable {
 }
 
 extension View {
-  /// 让所在窗口的 AppKit 外观与应用外观设置同步（挂场景根：主窗口/菜单栏/设置窗口）。
+  /// 让所在窗口的 AppKit 外观与应用外观设置同步（挂场景根：主窗口/设置窗口）。
   func windowAppearance(_ mode: AppearanceMode) -> some View {
     background(WindowAppearanceBridge(appearance: mode.nsAppearance))
   }
+
 }

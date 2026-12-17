@@ -66,10 +66,13 @@ struct PlaylistView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
 
-          List(selection: $selectedSongID) {
+          List {
             ForEach(Array(pl.songs.enumerated()), id: \.element.id) { i, song in
-              SongRow(song: song, queue: pl.songs, playlistId: playlistId, showIndex: i + 1, inSystemList: true)
-                .tag(song.id)
+              SongRow(
+                song: song, queue: pl.songs, playlistId: playlistId, showIndex: i + 1,
+                isSelected: selectedSongID == song.id,
+                onSelect: { selectedSongID = song.id }
+              )
                 .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -144,10 +147,13 @@ struct HistoryView: View {
         SongTableHeader()
           .padding(.horizontal, 16)
 
-        List(selection: $selectedSongID) {
+        List {
           ForEach(Array(library.history.enumerated()), id: \.element.id) { i, song in
-            SongRow(song: song, queue: library.history, showIndex: i + 1, inSystemList: true)
-              .tag(song.id)
+            SongRow(
+              song: song, queue: library.history, showIndex: i + 1,
+              isSelected: selectedSongID == song.id,
+              onSelect: { selectedSongID = song.id }
+            )
               .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
               .listRowBackground(Color.clear)
               .listRowSeparator(.hidden)

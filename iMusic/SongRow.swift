@@ -9,9 +9,11 @@ struct SongRow: View {
   var queue: [MusicInfo]
   var playlistId: String? = nil
   var showIndex: Int? = nil
-  /// 在系统 List 内时不自绘悬停底色（选中高亮由 List 提供）
-  var inSystemList: Bool = false
+  /// 自绘选中态（列表不再使用系统选中高亮，避免整行高饱和铺色）
+  var isSelected: Bool = false
+  var onSelect: (() -> Void)? = nil
   @State private var isHovered = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private var isCurrentPlaying: Bool {
     player.current?.id == song.id && player.isPlaying
@@ -37,7 +39,7 @@ struct SongRow: View {
           } else {
             Text(String(format: "%02d", idx))
               .font(.system(size: 12, weight: .medium, design: .monospaced))
-              .foregroundStyle(isCurrent ? Theme.accentText : Theme.text2)
+              .foregroundStyle(isCurrent || isSelected ? Theme.accentText : Theme.text2)
           }
         }
         .frame(width: 24)
@@ -64,7 +66,7 @@ struct SongRow: View {
         Text(song.name)
           .font(Theme.body())
           .lineLimit(1)
-          .foregroundStyle(isCurrent ? Theme.accentText : Theme.text)
+          .foregroundStyle(isCurrent || isSelected ? Theme.accentText : Theme.text)
 
         // 显示专辑列时副行只留歌手，避免专辑名重复两次
         Text(showIndex != nil && !song.albumName.isEmpty ? song.singer : "\(song.singer) · \(song.albumName)")
@@ -100,22 +102,27 @@ struct SongRow: View {
       } label: {
         Image(systemName: isLiked ? "heart.fill" : "heart")
           .font(Theme.body())
-          .foregroundStyle(isLiked ? Theme.accentText : (isHovered ? Theme.text : Theme.text2))
+          .foregroundStyle(isLiked ? Theme.accentText : (isHovered || isSelected ? Theme.text : Theme.text2))
           .frame(width: 26, height: 26)
           .contentShape(Rectangle())
       }
       .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.9))
-      .opacity(isHovered || isLiked ? 1 : 0.55)
+      .opacity(isHovered || isLiked || isSelected ? 1 : 0.55)
       .frame(width: 24)
       .help(isLiked ? "从我喜欢中移除" : "加入我喜欢")
       .accessibilityLabel(isLiked ? "从我喜欢中移除" : "加入我喜欢")
 
       Button {
-        player.play(song, in: queue)
+        // 当前曲目走播放/暂停切换，避免暂停键把歌曲重头播放
+        if isCurrent {
+          player.toggle()
+        } else {
+          player.play(song, in: queue)
+        }
       } label: {
         Image(systemName: isCurrentPlaying ? "pause.circle.fill" : "play.circle.fill")
           .font(.system(size: 22))
-          .foregroundStyle(isCurrentPlaying ? Theme.accentText : (isHovered ? Theme.text : Theme.text2))
+          .foregroundStyle(isCurrentPlaying ? Theme.accentText : (isHovered || isSelected ? Theme.text : Theme.text2))
       }
       .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
       .help(isCurrentPlaying ? "暂停" : "播放")
@@ -139,24 +146,33 @@ struct SongRow: View {
         Image(systemName: "ellipsis")
           .frame(width: 24, height: 24)
           .contentShape(Rectangle())
-          .foregroundStyle(isHovered ? Theme.text : Theme.text2)
+          .foregroundStyle(isHovered || isSelected ? Theme.text : Theme.text2)
       }
       .buttonStyle(.borderless)
-      .opacity(isHovered ? 1 : 0.6)
+      .opacity(isHovered || isSelected ? 1 : 0.6)
       .help("更多操作")
       .accessibilityLabel("更多操作：\(song.name)")
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 6)
     .contentShape(Rectangle())
-    .background(
+    .background {
+      // 仅悬停给底色；选中只做前景强调（标题/序号转强调色），不加背景与描边
       RoundedRectangle(cornerRadius: Theme.radiusRow, style: .continuous)
-        .fill(!inSystemList && isHovered ? Theme.rowHover : Color.clear)
-    )
+        .fill(isHovered ? Theme.rowHover : Color.clear)
+    }
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isSelected)
     .onTapGesture {
-      player.play(song, in: queue)
+      onSelect?()
+      if isCurrent {
+        // 当前曲目：播放中点击不重头再来，暂停态直接续播
+        if !player.isPlaying { player.togglePlay(true) }
+      } else {
+        player.play(song, in: queue)
+      }
     }
     .onHover { isHovered = $0 }
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
     .contextMenu {
       Button("播放") { player.play(song, in: queue) }
       Divider()

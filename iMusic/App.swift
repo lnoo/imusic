@@ -254,8 +254,16 @@ final class AppState {
   }
 }
 
+/// 关窗不退：撤下 MenuBarExtra 后只剩 Window/Settings 场景，SwiftUI 默认在最后一个窗口
+/// 关闭时终止进程——点 X 即停播。播放器需要关窗续播，故拦截该默认终止；退出走 ⌘Q / 程序坞退出。
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
 @main
 struct iMusicApp: App {
+  @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @State private var state: AppState
 
   init() {
@@ -279,19 +287,6 @@ struct iMusicApp: App {
     }
     .windowStyle(.titleBar)
     .windowToolbarStyle(.unified(showsTitle: false))
-
-    // 顶部菜单栏：暂停/上一首/下一首
-    MenuBarExtra {
-      MenuBarView()
-        .environment(state)
-        .environment(state.player)
-        .focusEffectDisabled()
-        .windowAppearance(state.appearanceMode)
-    } label: {
-      MenuBarLabel()
-        .environment(state.player)
-    }
-    .menuBarExtraStyle(.window)
 
     Settings {
       SourceSettingsView()
