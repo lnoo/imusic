@@ -144,21 +144,11 @@ struct PlayerBar: View {
       VStack(spacing: 6) {
         HStack(spacing: 18) {
           Button {
-            player.cycleMode()
-          } label: {
-            Image(systemName: player.modeIcon)
-              .font(Theme.body())
-              .frame(width: 20, alignment: .center)
-              .foregroundStyle(player.modeIcon == "repeat.1" ? Theme.accentText : Theme.text2)
-          }
-          .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
-          .help("播放模式：\(player.mode.rawValue)")
-
-          Button {
             player.prev()
           } label: {
             Image(systemName: "backward.fill")
               .font(.system(size: 14))
+              .frame(width: 20, height: 32, alignment: .center)
               .foregroundStyle(Theme.text2)
           }
           .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
@@ -195,6 +185,7 @@ struct PlayerBar: View {
           } label: {
             Image(systemName: "forward.fill")
               .font(.system(size: 14))
+              .frame(width: 20, height: 32, alignment: .center)
               .foregroundStyle(Theme.text2)
           }
           .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
@@ -246,6 +237,18 @@ struct PlayerBar: View {
       Spacer(minLength: 8)
 
       HStack(spacing: 12) {
+        Button {
+          player.cycleMode()
+        } label: {
+          Image(systemName: player.modeIcon)
+            .font(Theme.body())
+            .frame(width: 20, height: 32, alignment: .center)
+            .foregroundStyle(player.modeIcon == "repeat.1" ? Theme.accentText : Theme.text2)
+        }
+        .buttonStyle(AppPressFeedbackStyle(pressedScale: 0.92))
+        .help("播放模式：\(player.mode.rawValue)")
+        .accessibilityLabel("播放模式：\(player.mode.rawValue)")
+
         Button(action: toggleLike) {
           Image(systemName: isLiked ? "heart.fill" : "heart")
             .font(.system(size: 15, weight: .medium))
